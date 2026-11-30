@@ -6,28 +6,65 @@
   const state = RoboCAD.state;
   const canvas = new RoboCAD.Canvas2D('cadCanvas');
 
-  // === Sidebar Toggle (Mobile) ===
+  // === SIDEBAR TOGGLE (MOBILE) ===
   const sidebar = document.getElementById('paramPanel');
   const backdrop = document.getElementById('sidebarBackdrop');
   const btnToggle = document.getElementById('btnToggleSidebar');
   const btnClose = document.getElementById('btnCloseSidebar');
-  
-  function openSidebar() {
-    sidebar.classList.add('open');
-    backdrop.classList.add('open');
-    backdrop.hidden = false;
-  }
-  function closeSidebar() {
-    sidebar.classList.remove('open');
-    backdrop.classList.remove('open');
-    backdrop.hidden = true;
-  }
-  
-  if (btnToggle) btnToggle.addEventListener('click', openSidebar);
-  if (btnClose) btnClose.addEventListener('click', closeSidebar);
-  if (backdrop) backdrop.addEventListener('click', closeSidebar);
 
-  // === Tab Navigation ===
+  function openSidebar() {
+    if (sidebar) sidebar.classList.add('open');
+    if (backdrop) {
+      backdrop.classList.add('show');
+      backdrop.hidden = false;
+    }
+    console.log('[App] Sidebar opened');
+  }
+
+  function closeSidebar() {
+    if (sidebar) sidebar.classList.remove('open');
+    if (backdrop) {
+      backdrop.classList.remove('show');
+      backdrop.hidden = true;
+    }
+    console.log('[App] Sidebar closed');
+  }
+
+  function toggleSidebar() {
+    if (sidebar && sidebar.classList.contains('open')) {
+      closeSidebar();
+    } else {
+      openSidebar();
+    }
+  }
+
+  // Pasang event listener dengan aman
+  if (btnToggle) {
+    btnToggle.addEventListener('click', function(e) {
+      e.preventDefault();
+      e.stopPropagation();
+      toggleSidebar();
+    });
+    console.log('[App] btnToggle listener attached');
+  } else {
+    console.warn('[App] btnToggleSidebar not found!');
+  }
+
+  if (btnClose) {
+    btnClose.addEventListener('click', function(e) {
+      e.preventDefault();
+      e.stopPropagation();
+      closeSidebar();
+    });
+  }
+
+  if (backdrop) {
+    backdrop.addEventListener('click', function() {
+      closeSidebar();
+    });
+  }
+
+  // === TAB NAVIGATION ===
   document.querySelectorAll('.tab-btn').forEach(btn => {
     btn.addEventListener('click', () => {
       document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
@@ -38,7 +75,7 @@
     });
   });
 
-  // === Mode Tabs ===
+  // === MODE TABS ===
   document.querySelectorAll('.mode-tab').forEach(btn => {
     btn.addEventListener('click', () => {
       document.querySelectorAll('.mode-tab').forEach(b => b.classList.remove('active'));
@@ -57,7 +94,7 @@
     if (presets[mode]) state.batch(presets[mode]);
   }
 
-  // === Form Binding ===
+  // === FORM BINDING ===
   const bindings = {
     'length': 'chassis.length', 'width': 'chassis.width', 'thickness': 'chassis.thickness',
     'radius': 'chassis.radius', 'frontRatio': 'chassis.frontRatio', 'chassisShape': 'chassis.shape',
@@ -97,32 +134,41 @@
     });
   });
 
-  // === State → UI Sync ===
+  // === STATE → UI SYNC ===
   state.on('change', ({ path, value }) => {
     if (path === 'spacerMode') {
-      document.getElementById('spacerEdgeInputs').hidden = value !== 'edge';
-      document.getElementById('spacerCoordInputs').hidden = value !== 'coord';
+      const edge = document.getElementById('spacerEdgeInputs');
+      const coord = document.getElementById('spacerCoordInputs');
+      if (edge) edge.hidden = value !== 'edge';
+      if (coord) coord.hidden = value !== 'coord';
     }
     if (path === 'motorModel') {
-      document.getElementById('motorCustomInputs').hidden = value !== 'custom';
+      const custom = document.getElementById('motorCustomInputs');
+      if (custom) custom.hidden = value !== 'custom';
     }
     if (path === 'sensorShape') {
-      document.getElementById('curvedSensorOpts').hidden = value !== 'curved';
+      const curved = document.getElementById('curvedSensorOpts');
+      if (curved) curved.hidden = value !== 'curved';
     }
     if (path === 'chassis.frontRatio') {
-      document.getElementById('frontRatioVal').textContent = value + '%';
+      const el = document.getElementById('frontRatioVal');
+      if (el) el.textContent = value + '%';
     }
     if (path === 'module.sensor.curveDeg') {
-      document.getElementById('curveDegVal').textContent = value + '°';
+      const el = document.getElementById('curveDegVal');
+      if (el) el.textContent = value + '°';
     }
     if (path === 'wheels.axisOffset') {
-      document.getElementById('axisOffVal').textContent = value + '%';
+      const el = document.getElementById('axisOffVal');
+      if (el) el.textContent = value + '%';
     }
     if (path === 'components.battery.rot') {
-      document.getElementById('compRotVal').textContent = value + '°';
+      const el = document.getElementById('compRotVal');
+      if (el) el.textContent = value + '°';
     }
     if (path === 'module.caster.offY') {
-      document.getElementById('casterPosY').textContent = '+' + value + '.0 mm (Auto-sync)';
+      const el = document.getElementById('casterPosY');
+      if (el) el.textContent = '+' + value + '.0 mm (Auto-sync)';
     }
     canvas.render(state.getAll());
   });
@@ -148,7 +194,7 @@
     if (el) el.textContent = val;
   }
 
-  // === Toolbar ===
+  // === TOOLBAR ===
   document.getElementById('btnUndo').onclick = () => state.undo();
   document.getElementById('btnViews').onclick = () => canvas.toggleViews();
   document.getElementById('btnGrid').onclick = () => canvas.toggleGrid();
@@ -156,7 +202,7 @@
   document.getElementById('btnZoomOut').onclick = () => canvas.zoomOut();
   document.getElementById('btnCenter').onclick = () => canvas.center();
 
-  // === Keyboard ===
+  // === KEYBOARD ===
   document.addEventListener('keydown', (e) => {
     if ((e.ctrlKey || e.metaKey) && e.key === 'z') {
       e.preventDefault();
@@ -172,7 +218,7 @@
     }
   });
 
-  // === Modals ===
+  // === MODALS ===
   document.querySelectorAll('[data-close]').forEach(btn => {
     btn.addEventListener('click', () => btn.closest('.modal').hidden = true);
   });
@@ -251,12 +297,12 @@
     window.open(`https://wa.me/628551291055?text=${txt}`, '_blank');
   };
 
-  // === Export ===
+  // === EXPORT ===
   document.getElementById('btnExportDXF').onclick = () => RoboCAD.exporters.exportDXF(state.getAll());
   document.getElementById('btnExportSVG').onclick = () => RoboCAD.exporters.exportSVG(state.getAll());
   document.getElementById('btnExportBOM').onclick = () => showBOM();
 
-  // === Design Check ===
+  // === DESIGN CHECK ===
   function runDesignCheck() {
     const s = state.getAll();
     const checks = [];
@@ -295,7 +341,7 @@
   };
   document.getElementById('btnRecheck').onclick = runDesignCheck;
 
-  // === Chip selector ===
+  // === CHIP SELECTOR ===
   document.querySelectorAll('.chip').forEach(chip => {
     chip.onclick = () => {
       document.querySelectorAll('.chip').forEach(c => c.classList.remove('active'));
@@ -303,7 +349,7 @@
     };
   });
 
-  // === D-Pad ===
+  // === D-PAD ===
   document.querySelectorAll('.dpad button').forEach(btn => {
     btn.onclick = () => {
       const comp = state.get('components.battery');
@@ -315,17 +361,17 @@
     };
   });
 
-  // === Safe Spacer ===
+  // === SAFE SPACER ===
   document.getElementById('btnSafeSpacer').onclick = () => {
     state.batch({ 'deck.mode': 'edge', 'deck.edgeX': 15, 'deck.edgeY': 15 });
   };
 
-  // === Apply Tire Recommendation ===
+  // === APPLY TIRE RECOMMENDATION ===
   document.getElementById('btnApplyRecommend').onclick = () => {
     state.batch({ 'tire.diameter': 48, 'tire.width': 19 });
   };
 
-  // === Auto Arrange ===
+  // === AUTO ARRANGE ===
   document.getElementById('btnAutoArrange').onclick = () => {
     const L = state.get('chassis.length');
     const W = state.get('chassis.width');
@@ -336,7 +382,7 @@
     });
   };
 
-  // === Init ===
+  // === INIT ===
   console.log('[RoboCAD] 2D Editor ready');
   state.emit('init', state.getAll());
 })();
