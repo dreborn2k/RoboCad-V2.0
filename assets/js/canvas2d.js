@@ -1,6 +1,7 @@
 /**
- * RoboCAD 2D Canvas Renderer - FIXED
- * Rendering yang benar untuk sasis, roda, komponen, sensor, CoG, ortho views
+ * RoboCAD 2D Canvas Renderer - FIXED v2
+ * Top view yang benar: ban = persegi panjang di sisi kiri/kanan
+ * Conditional rendering berdasarkan mode lomba
  */
 (function(window) {
   'use strict';
@@ -9,7 +10,7 @@
     constructor(canvasId) {
       this.canvas = document.getElementById(canvasId);
       this.ctx = this.canvas.getContext('2d');
-      this.zoom = 4; // zoom default lebih besar agar terlihat jelas
+      this.zoom = 3.5;
       this.panX = 0;
       this.panY = 0;
       this.showGrid = true;
@@ -22,7 +23,6 @@
       this._resize();
       window.addEventListener('resize', () => this._resize());
       
-      // Touch & mouse drag untuk pan
       this.canvas.addEventListener('mousedown', (e) => this._onDragStart(e));
       this.canvas.addEventListener('mousemove', (e) => this._onDragMove(e));
       this.canvas.addEventListener('mouseup', () => this._onDragEnd());
@@ -106,11 +106,11 @@
       ctx.translate(cx, cy);
       ctx.scale(z, z);
 
+      // Urutan render penting: sasis dulu, lalu komponen, lalu ban (supaya ban di atas sasis)
       this._drawChassis(ctx, state);
-      this._drawWheels(ctx, state);
       this._drawComponents(ctx, state);
-      this._drawSensors(ctx, state);
-      this._drawCaster(ctx, state);
+      this._drawWheels(ctx, state);       // TOP VIEW: ban = persegi panjang di sisi
+      this._drawConditionalModules(ctx, state); // Sensor/caster berdasarkan mode
       if (this.showCoG) this._drawCoG(ctx, state);
 
       ctx.restore();
@@ -131,7 +131,6 @@
       }
       ctx.stroke();
       
-      // Major grid every 50mm
       const majorStep = 50 * z;
       ctx.strokeStyle = '#253347';
       ctx.lineWidth = 0.8;
@@ -144,7 +143,6 @@
       }
       ctx.stroke();
 
-      // Axes
       ctx.strokeStyle = '#ef4444';
       ctx.lineWidth = 1;
       ctx.beginPath(); ctx.moveTo(0, cy); ctx.lineTo(W, cy); ctx.stroke();
@@ -153,7 +151,7 @@
     }
 
     _drawChassis(ctx, state) {
-      const { length: L, width: W, radius: R, shape } = state.chassis;
+      const { length: L, width: W, radius: R, shape, frontRatio } = state.chassis;
       const x = -L / 2, y = -W / 2;
       
       ctx.strokeStyle = '#3b82f6';
@@ -179,10 +177,9 @@
         if (shape === 'fillet') ctx.arcTo(x, y, x + r, y, r);
         else ctx.lineTo(x + r, y);
       } else if (shape === 'oval') {
-        const rx = L/2, ry = W/2;
-        ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI*2);
+        ctx.ellipse(0, 0, L/2, W/2, 0, 0, Math.PI*2);
       } else if (shape === 'tapered') {
-        const fw = W * (state.chassis.frontRatio / 100);
+        const fw = W * (frontRatio / 100);
         ctx.moveTo(-L/2, -fw/2);
         ctx.lineTo(L/2, -W/2);
         ctx.lineTo(L/2, W/2);
@@ -206,15 +203,21 @@
       ctx.fill();
       ctx.stroke();
 
-      // Center cross
+      // Center cross (reference)
       ctx.strokeStyle = 'rgba(59,130,246,0.3)';
       ctx.lineWidth = 0.3 / this.zoom;
       ctx.setLineDash([2/this.zoom, 2/this.zoom]);
       ctx.beginPath();
-      ctx.moveTo(0, -W/2); ctx.lineTo(0, W/2);
-      ctx.moveTo(-L/2, 0); ctx.lineTo(L/2, 0);
+      ctx.moveTo(0, -W/2 - 5); ctx.lineTo(0, W/2 + 5);
+      ctx.moveTo(-L/2 - 5, 0); ctx.lineTo(L/2 + 5, 0);
       ctx.stroke();
       ctx.setLineDash([]);
+
+      // FRONT label
+      ctx.fillStyle = '#3b82f6';
+      ctx.font = `${Math.max(2, 3/this.zoom)}px sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.fillText('▲ FRONT', 0, -W/2 - 8/this.zoom);
 
       // Weight reduction holes
       if (state.weightReduction.pattern !== 'none') {
@@ -292,6 +295,10 @@
       }
     }
 
+    /**
+     * TOP VIEW: Ban digambar sebagai PERSEGI PANJANG di sisi kiri/kanan sasis
+     * Bukan lingkaran! Karena dilihat dari atas, ban terlihat sebagai sisi sampingnya.
+     */
     _drawWheels(ctx, state) {
       const { length: L, width: W } = state.chassis;
       const { diameter: D, width: TW } = state.tire;
@@ -303,50 +310,71 @@
       const is4wd = state.wheels.drive === '4wd';
       const is2wdPivot = state.wheels.drive === '2wd-pivot';
       
+      // Posisi ban di TOP VIEW: di sisi KIRI dan KANAN sasis
+      // Ban = persegi panjang dengan panjang = diameter ban, lebar = lebar ban
       let wheelPositions;
       if (is4wd) {
         wheelPositions = [
-          { x: -wb, y: -W/2 + D/2 + 2 + axisY, side: 'left' },
-          { x: wb, y: -W/2 + D/2 + 2 + axisY, side: 'right' },
-          { x: -wb, y: W/2 - D/2 - 2 + axisY, side: 'left' },
-          { x: wb, y: W/2 - D/2 - 2 + axisY, side: 'right' }
+          { x: -wb, y: -W/2 - TW/2 - 1 + axisY, side: 'left-front' },
+          { x: wb, y: -W/2 - TW/2 - 1 + axisY, side: 'right-front' },
+          { x: -wb, y: W/2 + TW/2 + 1 + axisY, side: 'left-rear' },
+          { x: wb, y: W/2 + TW/2 + 1 + axisY, side: 'right-rear' }
         ];
       } else if (is2wdPivot) {
         wheelPositions = [
-          { x: -wb/2, y: -W/2 + D/2 + 2, side: 'left' },
-          { x: wb/2, y: -W/2 + D/2 + 2, side: 'right' },
-          { x: -wb/2, y: W/2 - D/2 - 2, side: 'left' },
-          { x: wb/2, y: W/2 - D/2 - 2, side: 'right' }
+          { x: -wb/2, y: -W/2 - TW/2 - 1, side: 'left-front' },
+          { x: wb/2, y: -W/2 - TW/2 - 1, side: 'right-front' },
+          { x: -wb/2, y: W/2 + TW/2 + 1, side: 'left-rear' },
+          { x: wb/2, y: W/2 + TW/2 + 1, side: 'right-rear' }
         ];
       } else {
-        // 2WD rear
+        // 2WD rear only
         wheelPositions = [
-          { x: -wb, y: W/2 - D/2 - 2, side: 'left' },
-          { x: wb, y: W/2 - D/2 - 2, side: 'right' }
+          { x: -wb, y: W/2 + TW/2 + 1, side: 'left-rear' },
+          { x: wb, y: W/2 + TW/2 + 1, side: 'right-rear' }
         ];
       }
 
       const inboard = state.wheels.position === 'inboard';
       
       wheelPositions.forEach(w => {
-        // Roda (ban) - digambar sebagai ellips dengan orientasi vertikal
         ctx.save();
         ctx.translate(w.x, w.y);
         
-        // Ban (outer)
+        // Ban = persegi panjang (TOP VIEW)
+        // Panjang = diameter ban (sepanjang arah gerak), Lebar = lebar ban
+        const banLength = D;  // sepanjang arah Y (depan-belakang)
+        const banWidth = TW;  // lebar ban (keluar dari sasis)
+        
         ctx.fillStyle = 'rgba(30,30,30,0.9)';
-        ctx.strokeStyle = '#555';
+        ctx.strokeStyle = '#666';
         ctx.lineWidth = 0.5 / this.zoom;
+        
+        // Rounded rectangle untuk ban
+        const rx = 2;
         ctx.beginPath();
-        ctx.ellipse(0, 0, TW/2, D/2, 0, 0, Math.PI*2);
+        ctx.moveTo(-banWidth/2 + rx, -banLength/2);
+        ctx.lineTo(banWidth/2 - rx, -banLength/2);
+        ctx.arcTo(banWidth/2, -banLength/2, banWidth/2, -banLength/2 + rx, rx);
+        ctx.lineTo(banWidth/2, banLength/2 - rx);
+        ctx.arcTo(banWidth/2, banLength/2, banWidth/2 - rx, banLength/2, rx);
+        ctx.lineTo(-banWidth/2 + rx, banLength/2);
+        ctx.arcTo(-banWidth/2, banLength/2, -banWidth/2, banLength/2 - rx, rx);
+        ctx.lineTo(-banWidth/2, -banLength/2 + rx);
+        ctx.arcTo(-banWidth/2, -banLength/2, -banWidth/2 + rx, -banLength/2, rx);
+        ctx.closePath();
         ctx.fill();
         ctx.stroke();
         
-        // Velg (inner)
-        ctx.fillStyle = 'rgba(100,100,100,0.5)';
-        ctx.beginPath();
-        ctx.ellipse(0, 0, TW/3, D/3, 0, 0, Math.PI*2);
-        ctx.fill();
+        // Garis tapak ban (detail)
+        ctx.strokeStyle = 'rgba(100,100,100,0.5)';
+        ctx.lineWidth = 0.3 / this.zoom;
+        for (let i = -banLength/2 + 3; i < banLength/2; i += 4) {
+          ctx.beginPath();
+          ctx.moveTo(-banWidth/2 + 1, i);
+          ctx.lineTo(banWidth/2 - 1, i);
+          ctx.stroke();
+        }
         
         // As roda (titik tengah)
         ctx.fillStyle = '#ef4444';
@@ -356,23 +384,22 @@
         
         ctx.restore();
 
-        // Coakan (cutout) jika inboard
+        // Coakan (cutout) jika inboard - potong sasis di posisi ban
         if (inboard) {
           ctx.save();
           ctx.globalCompositeOperation = 'destination-out';
           ctx.fillStyle = 'rgba(0,0,0,1)';
-          ctx.beginPath();
-          ctx.arc(w.x, w.y, D/2 + clearance, 0, Math.PI*2);
-          ctx.fill();
+          // Coakan = persegi panjang sama dengan ban + clearance
+          const cutW = TW + clearance * 2;
+          const cutL = D + clearance * 2;
+          ctx.fillRect(w.x - cutW/2, w.y - cutL/2, cutW, cutL);
           ctx.restore();
           
-          // Gambar ulang outline coakan
+          // Outline coakan (merah putus-putus)
           ctx.strokeStyle = '#ef4444';
           ctx.lineWidth = 0.5 / this.zoom;
           ctx.setLineDash([2/this.zoom, 2/this.zoom]);
-          ctx.beginPath();
-          ctx.arc(w.x, w.y, D/2 + clearance, 0, Math.PI*2);
-          ctx.stroke();
+          ctx.strokeRect(w.x - (TW + clearance*2)/2, w.y - (D + clearance*2)/2, TW + clearance*2, D + clearance*2);
           ctx.setLineDash([]);
         }
       });
@@ -410,6 +437,32 @@
       });
     }
 
+    /**
+     * CONDITIONAL RENDERING: Modul hanya muncul sesuai mode lomba
+     * - LF: sensor array
+     * - Soccer: ball caster + cekungan bola
+     * - Sumo: biasanya tanpa modul khusus (bisa ada sensor ToF)
+     */
+    _drawConditionalModules(ctx, state) {
+      const category = state.project.category;
+      
+      // Sensor array HANYA untuk Line Follower
+      if (category === 'lf') {
+        this._drawSensors(ctx, state);
+      }
+      
+      // Ball caster HANYA untuk Soccer
+      if (category === 'soccer') {
+        this._drawCaster(ctx, state);
+        this._drawBallScooped(ctx, state);
+      }
+      
+      // ToF sensor bisa untuk Sumo/Soccer
+      if (category === 'sumo' || category === 'soccer') {
+        this._drawToF(ctx, state);
+      }
+    }
+
     _drawSensors(ctx, state) {
       const { length: L, width: W } = state.chassis;
       const s = state.module.sensor;
@@ -423,11 +476,9 @@
       ctx.lineWidth = 0.5 / this.zoom;
       
       if (s.shape === 'straight') {
-        // Kepala sensor
         ctx.fillRect(-s.headW/2, headY - s.headL/2, s.headW, s.headL);
         ctx.strokeRect(-s.headW/2, headY - s.headL/2, s.headW, s.headL);
         
-        // Titik IR
         ctx.fillStyle = '#ef4444';
         const spacing = s.headW / (s.ch + 1);
         for (let i = 0; i < s.ch; i++) {
@@ -437,14 +488,12 @@
           ctx.fill();
         }
         
-        // Leher
         if (s.neck > 0) {
           ctx.fillStyle = 'rgba(239,68,68,0.1)';
           ctx.fillRect(-s.neckTruss/2, headY + s.headL/2, s.neckTruss, s.neck);
           ctx.strokeRect(-s.neckTruss/2, headY + s.headL/2, s.neckTruss, s.neck);
         }
         
-        // Body belakang
         if (s.body > 0) {
           const bodyY = headY + s.headL/2 + s.neck;
           ctx.fillStyle = 'rgba(239,68,68,0.15)';
@@ -452,7 +501,6 @@
           ctx.strokeRect(-s.headW/2, bodyY, s.headW, s.body);
         }
       } else {
-        // Curved sensor
         const r = s.headW / (2 * Math.sin(s.curveDeg * Math.PI / 360));
         const centerY = headY + r;
         const startAngle = -Math.PI/2 - s.curveDeg * Math.PI / 360;
@@ -467,7 +515,6 @@
         ctx.strokeStyle = '#ef4444';
         ctx.stroke();
         
-        // Titik IR pada arc
         ctx.fillStyle = '#ef4444';
         for (let i = 0; i < s.ch; i++) {
           const t = (i + 1) / (s.ch + 1);
@@ -501,13 +548,59 @@
         ctx.stroke();
       });
       
-      // Lubang bola tengah
       ctx.fillStyle = 'rgba(0,0,0,0.5)';
       ctx.beginPath();
       ctx.arc(0, casterY, c.hole/2, 0, Math.PI*2);
       ctx.fill();
       ctx.stroke();
       
+      ctx.restore();
+    }
+
+    _drawBallScooped(ctx, state) {
+      const b = state.module.ball;
+      if (!b) return;
+      const { length: L, width: W } = state.chassis;
+      const scoopY = W/2 - b.depth;
+      
+      ctx.save();
+      ctx.fillStyle = 'rgba(245,158,11,0.15)';
+      ctx.strokeStyle = '#f59e0b';
+      ctx.lineWidth = 0.5 / this.zoom;
+      
+      if (b.shape === 'half') {
+        ctx.beginPath();
+        ctx.arc(0, W/2, b.diam/2, Math.PI, 0);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      } else {
+        ctx.fillRect(-b.width/2, scoopY, b.width, b.depth);
+        ctx.strokeRect(-b.width/2, scoopY, b.width, b.depth);
+      }
+      ctx.restore();
+    }
+
+    _drawToF(ctx, state) {
+      const t = state.module.tof;
+      if (!t || t.count === 0) return;
+      const { length: L, width: W } = state.chassis;
+      const tofY = -W/2 - 8;
+      
+      ctx.save();
+      ctx.fillStyle = 'rgba(6,182,212,0.2)';
+      ctx.strokeStyle = '#06b6d4';
+      ctx.lineWidth = 0.5 / this.zoom;
+      
+      const spacing = (L * 0.6) / (t.count + 1);
+      const startX = -(L * 0.3);
+      for (let i = 0; i < t.count; i++) {
+        const x = startX + spacing * (i + 1);
+        ctx.beginPath();
+        ctx.arc(x, tofY, 3, 0, Math.PI*2);
+        ctx.fill();
+        ctx.stroke();
+      }
       ctx.restore();
     }
 
@@ -545,7 +638,6 @@
     _drawCoG(ctx, state) {
       if (!state.cog.show) return;
       
-      // Current CoG (kuning)
       ctx.fillStyle = '#f59e0b';
       ctx.beginPath();
       ctx.arc(state.cog.current.x, state.cog.current.y, 2, 0, Math.PI*2);
@@ -561,14 +653,12 @@
       ctx.lineTo(state.cog.current.x, state.cog.current.y + 4);
       ctx.stroke();
       
-      // Target CoG (hijau)
       ctx.fillStyle = '#10b981';
       ctx.beginPath();
       ctx.arc(state.cog.target.x, state.cog.target.y, 2, 0, Math.PI*2);
       ctx.fill();
       ctx.setLineDash([]);
       
-      // Garis penghubung
       ctx.strokeStyle = 'rgba(245,158,11,0.5)';
       ctx.lineWidth = 0.3 / this.zoom;
       ctx.setLineDash([2/this.zoom, 2/this.zoom]);
@@ -599,7 +689,6 @@
       
       ctx.save();
       views.forEach(v => {
-        // Scale to fit
         const scale = Math.min(viewW / v.w, viewH / v.h) * 0.8;
         const drawW = v.w * scale;
         const drawH = v.h * scale;
