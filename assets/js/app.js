@@ -6,6 +6,27 @@
   const state = RoboCAD.state;
   const canvas = new RoboCAD.Canvas2D('cadCanvas');
 
+  // === Sidebar Toggle (Mobile) ===
+  const sidebar = document.getElementById('paramPanel');
+  const backdrop = document.getElementById('sidebarBackdrop');
+  const btnToggle = document.getElementById('btnToggleSidebar');
+  const btnClose = document.getElementById('btnCloseSidebar');
+  
+  function openSidebar() {
+    sidebar.classList.add('open');
+    backdrop.classList.add('open');
+    backdrop.hidden = false;
+  }
+  function closeSidebar() {
+    sidebar.classList.remove('open');
+    backdrop.classList.remove('open');
+    backdrop.hidden = true;
+  }
+  
+  if (btnToggle) btnToggle.addEventListener('click', openSidebar);
+  if (btnClose) btnClose.addEventListener('click', closeSidebar);
+  if (backdrop) backdrop.addEventListener('click', closeSidebar);
+
   // === Tab Navigation ===
   document.querySelectorAll('.tab-btn').forEach(btn => {
     btn.addEventListener('click', () => {
@@ -78,7 +99,6 @@
 
   // === State → UI Sync ===
   state.on('change', ({ path, value }) => {
-    // Conditional UI
     if (path === 'spacerMode') {
       document.getElementById('spacerEdgeInputs').hidden = value !== 'edge';
       document.getElementById('spacerCoordInputs').hidden = value !== 'coord';
@@ -100,6 +120,9 @@
     }
     if (path === 'components.battery.rot') {
       document.getElementById('compRotVal').textContent = value + '°';
+    }
+    if (path === 'module.caster.offY') {
+      document.getElementById('casterPosY').textContent = '+' + value + '.0 mm (Auto-sync)';
     }
     canvas.render(state.getAll());
   });
@@ -215,7 +238,7 @@
 
   function showBOM() {
     const txt = RoboCAD.exporters.exportBOM(state.getAll());
-    document.getElementById('bomContent').innerHTML = `<pre style="white-space:pre-wrap;font-size:12px">${txt}</pre>`;
+    document.getElementById('bomContent').innerHTML = `<pre style="white-space:pre-wrap;font-size:11px">${txt}</pre>`;
   }
 
   document.getElementById('btnCopyBOM').onclick = () => {
@@ -272,7 +295,7 @@
   };
   document.getElementById('btnRecheck').onclick = runDesignCheck;
 
-  // === Chip selector (inspector) ===
+  // === Chip selector ===
   document.querySelectorAll('.chip').forEach(chip => {
     chip.onclick = () => {
       document.querySelectorAll('.chip').forEach(c => c.classList.remove('active'));
@@ -294,13 +317,7 @@
 
   // === Safe Spacer ===
   document.getElementById('btnSafeSpacer').onclick = () => {
-    const L = state.get('chassis.length');
-    const W = state.get('chassis.width');
-    state.batch({
-      'deck.mode': 'edge',
-      'deck.edgeX': 15,
-      'deck.edgeY': 15
-    });
+    state.batch({ 'deck.mode': 'edge', 'deck.edgeX': 15, 'deck.edgeY': 15 });
   };
 
   // === Apply Tire Recommendation ===
