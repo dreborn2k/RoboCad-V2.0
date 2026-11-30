@@ -386,3 +386,18 @@
   console.log('[RoboCAD] 2D Editor ready');
   state.emit('init', state.getAll());
 })();
+
+
+// Force test: tampilkan sidebar 3 detik setelah load
+setTimeout(() => {
+  console.log('[Test] Forcing sidebar open...');
+  if (sidebar) {
+    sidebar.style.transform = 'translateX(0)';
+    sidebar.style.position = 'fixed';
+    sidebar.style.left = '0';
+    sidebar.style.top = '52px';
+    sidebar.style.bottom = '0';
+    sidebar.style.width = '85%';
+    sidebar.style.zIndex = '100';
+  }
+}, 3000);
