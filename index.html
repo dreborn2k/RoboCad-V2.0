@@ -2,7 +2,7 @@
 <html lang="id">
 <head>
 <meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
 <meta name="theme-color" content="#0a0e1a" />
 <title>RoboCAD Design — By DmarchX Robotic</title>
 <link rel="manifest" href="manifest.json" />
@@ -13,16 +13,17 @@
 
 <!-- ============ HEADER ============ -->
 <header class="app-header">
+  <button id="btnToggleSidebar" class="btn-icon mobile-only" title="Toggle Panel">☰</button>
   <div class="brand">
     <span class="logo">CAD</span>
     <div><h1>RoboCAD</h1><small>By DmarchX Robotic</small></div>
   </div>
   <nav class="mode-tabs" role="tablist">
-    <button class="mode-tab active" data-mode="sumo">🛡️ Sumo 10×10cm</button>
-    <button class="mode-tab" data-mode="soccer4">⚽ Soccer 4WD</button>
-    <button class="mode-tab" data-mode="soccer2">⚽ Soccer 2WD</button>
-    <button class="mode-tab" data-mode="lf">〰️ Line Follower PID</button>
-    <button class="mode-tab" data-mode="custom">✏️ Custom / Tersimpan</button>
+    <button class="mode-tab active" data-mode="sumo">🛡️ Sumo</button>
+    <button class="mode-tab" data-mode="soccer4">⚽ 4WD</button>
+    <button class="mode-tab" data-mode="soccer2">⚽ 2WD</button>
+    <button class="mode-tab" data-mode="lf">〰️ LF</button>
+    <button class="mode-tab" data-mode="custom">✏️</button>
   </nav>
   <div class="header-actions">
     <select id="projectPreset" class="select-compact">
@@ -38,8 +39,13 @@
 <!-- ============ MAIN ============ -->
 <main class="app-main">
 
-  <!-- ===== LEFT SIDEBAR: TABBED PARAMETERS ===== -->
+  <!-- ===== LEFT SIDEBAR ===== -->
   <aside class="sidebar sidebar-left" id="paramPanel">
+    <div class="sidebar-header mobile-only">
+      <h3>📐 Panel Parameter</h3>
+      <button id="btnCloseSidebar" class="btn-icon">✕</button>
+    </div>
+
     <div class="tab-nav" role="tablist">
       <button class="tab-btn active" data-tab="chassis">📐 Sasis</button>
       <button class="tab-btn" data-tab="motor">⚙️ Motor</button>
@@ -115,22 +121,10 @@
             <label>Jarak Tepi Y<input type="number" id="spacerEdgeY" value="5" /></label>
           </div>
           <div id="spacerCoordInputs" hidden>
-            <div class="row-2">
-              <label>1. Blkg-Kiri X<input type="number" id="sp1x" value="10" /></label>
-              <label>Y<input type="number" id="sp1y" value="10" /></label>
-            </div>
-            <div class="row-2">
-              <label>2. Blkg-Kanan X<input type="number" id="sp2x" value="90" /></label>
-              <label>Y<input type="number" id="sp2y" value="10" /></label>
-            </div>
-            <div class="row-2">
-              <label>3. Dpn-Kanan X<input type="number" id="sp3x" value="90" /></label>
-              <label>Y<input type="number" id="sp3y" value="90" /></label>
-            </div>
-            <div class="row-2">
-              <label>4. Dpn-Kiri X<input type="number" id="sp4x" value="10" /></label>
-              <label>Y<input type="number" id="sp4y" value="90" /></label>
-            </div>
+            <div class="row-2"><label>X1<input type="number" id="sp1x" value="10" /></label><label>Y1<input type="number" id="sp1y" value="10" /></label></div>
+            <div class="row-2"><label>X2<input type="number" id="sp2x" value="90" /></label><label>Y2<input type="number" id="sp2y" value="10" /></label></div>
+            <div class="row-2"><label>X3<input type="number" id="sp3x" value="90" /></label><label>Y3<input type="number" id="sp3y" value="90" /></label></div>
+            <div class="row-2"><label>X4<input type="number" id="sp4x" value="10" /></label><label>Y4<input type="number" id="sp4y" value="90" /></label></div>
           </div>
           <button id="btnSafeSpacer" class="btn-secondary">📋 Ambil Posisi Aman</button>
           <label><input type="checkbox" id="frontMark" checked /> Ukiran ▲ FRONT (ENGRAVE)</label>
@@ -306,9 +300,7 @@
               <option value="4wd-back">↕️ 4WD Saling Membelakangi</option>
             </select>
           </label>
-          <div class="info-box small" id="motorPhysInfo">
-            Fisik: 52×25×25 mm | Shaft: Ø4mm
-          </div>
+          <div class="info-box small" id="motorPhysInfo">Fisik: 52×25×25 mm | Shaft: Ø4mm</div>
           <div id="motorCustomInputs" hidden>
             <div class="row-2">
               <label>Panjang (mm)<input type="number" id="motorL" value="52" /></label>
@@ -389,9 +381,7 @@
               <option>Grid 2 Baris (2×N)</option>
             </select>
           </label>
-          <div class="info-box" id="batteryInfo">
-            Paket Baterai: 41.8×70.0 mm | Total: 7.4V | Berat: ~100g
-          </div>
+          <div class="info-box" id="batteryInfo">Paket Baterai: 41.8×70.0 mm | Total: 7.4V | Berat: ~100g</div>
         </div>
       </details>
 
@@ -408,9 +398,7 @@
               <option>Pololu S7V7F5</option>
             </select>
           </label>
-          <div class="info-box" id="regulatorInfo">
-            ✓ Tegangan baterai 7.4V + MT3608 Step-Up siap menyuplai dinamo 12V.
-          </div>
+          <div class="info-box" id="regulatorInfo">✓ Tegangan baterai 7.4V + MT3608 Step-Up siap menyuplai dinamo 12V.</div>
         </div>
       </details>
     </section>
@@ -560,7 +548,7 @@
       <button id="btnZoomOut">−</button>
       <button id="btnCenter">⌖</button>
     </div>
-    <canvas id="cadCanvas" width="1200" height="800"></canvas>
+    <canvas id="cadCanvas"></canvas>
     <footer class="status-bar">
       <span>Speed: <strong id="statSpeed">2.01 m/s</strong></span>
       <span>ΔCoG: <strong id="statCoG">0.0 mm</strong></span>
@@ -570,6 +558,9 @@
     </footer>
   </section>
 </main>
+
+<!-- ============ BACKDROP (Mobile) ============ -->
+<div id="sidebarBackdrop" class="sidebar-backdrop mobile-only" hidden></div>
 
 <!-- ============ MODALS ============ -->
 <div id="modalSave" class="modal" hidden>
@@ -587,16 +578,9 @@
 <div id="modalOpen" class="modal" hidden>
   <div class="modal-content">
     <h3>📂 Buka Desain</h3>
-    <label>Pilih File .JSON
-      <input type="file" id="fileOpen" accept=".json" />
-    </label>
-    <div class="info-box small">
-      <b>Riwayat Tersimpan di Browser:</b>
-      <ul id="savedList"></ul>
-    </div>
-    <div class="modal-actions">
-      <button class="btn-ghost" data-close>Tutup</button>
-    </div>
+    <label>Pilih File .JSON<input type="file" id="fileOpen" accept=".json" /></label>
+    <div class="info-box small"><b>Riwayat Tersimpan di Browser:</b><ul id="savedList"></ul></div>
+    <div class="modal-actions"><button class="btn-ghost" data-close>Tutup</button></div>
   </div>
 </div>
 
@@ -616,23 +600,13 @@
   <div class="modal-content">
     <h3>❓ Panduan & Shortcut</h3>
     <div class="guide-content">
-      <p><b>1. Coakan Sudut Otomatis (&lt; 5 mm):</b><br/>
-      Jika as roda mendekati ujung plat, sudut otomatis dihilangkan (full cutout).</p>
-      <p><b>2. Proyeksi Tampak D/S/B:</b><br/>
-      Aktifkan tombol 📐 untuk gambar ortogonal 3 sisi.</p>
-      <p><b>3. Ekspor Laser/CNC:</b><br/>
-      • DXF R12: Layer warna otomatis (Merah=CUT, Cyan=INNER, Kuning=DRILL, Magenta=ENGRAVE)<br/>
-      • SVG 1:1: Kotak kalibrasi 50mm</p>
+      <p><b>1. Coakan Sudut Otomatis (&lt; 5 mm):</b><br/>Jika as roda mendekati ujung plat, sudut otomatis dihilangkan (full cutout).</p>
+      <p><b>2. Proyeksi Tampak D/S/B:</b><br/>Aktifkan tombol 📐 untuk gambar ortogonal 3 sisi.</p>
+      <p><b>3. Ekspor Laser/CNC:</b><br/>• DXF R12: Layer warna otomatis (Merah=CUT, Cyan=INNER, Kuning=DRILL, Magenta=ENGRAVE)<br/>• SVG 1:1: Kotak kalibrasi 50mm</p>
       <p><b>⌨️ Keyboard Shortcut:</b></p>
-      <ul>
-        <li><code>Ctrl+Z</code> : Undo</li>
-        <li><code>Arrow Keys</code> : Geser komponen ±1mm</li>
-        <li><code>R</code> : Putar 0°/90°</li>
-      </ul>
+      <ul><li><code>Ctrl+Z</code> : Undo</li><li><code>Arrow Keys</code> : Geser komponen ±1mm</li><li><code>R</code> : Putar 0°/90°</li></ul>
     </div>
-    <div class="modal-actions">
-      <button class="btn-primary" data-close>Mengerti</button>
-    </div>
+    <div class="modal-actions"><button class="btn-primary" data-close>Mengerti</button></div>
   </div>
 </div>
 
@@ -651,9 +625,7 @@
   </div>
 </div>
 
-<div id="updateNotif" class="update-notif" hidden>
-  🔄 Versi baru RoboCAD tersedia! <button id="btnReload">Muat Ulang</button>
-</div>
+<div id="updateNotif" class="update-notif" hidden>🔄 Versi baru RoboCAD tersedia! <button id="btnReload">Muat Ulang</button></div>
 
 <!-- ============ SCRIPTS ============ -->
 <script src="assets/js/state.js"></script>
