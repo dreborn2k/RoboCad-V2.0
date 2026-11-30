@@ -1,0 +1,665 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<meta name="theme-color" content="#0a0e1a" />
+<title>RoboCAD Design — By DmarchX Robotic</title>
+<link rel="manifest" href="manifest.json" />
+<link rel="stylesheet" href="assets/css/core.min.css" />
+<link rel="stylesheet" href="assets/css/panels.min.css" />
+</head>
+<body data-theme="dark">
+
+<!-- ============ HEADER ============ -->
+<header class="app-header">
+  <div class="brand">
+    <span class="logo">CAD</span>
+    <div><h1>RoboCAD</h1><small>By DmarchX Robotic</small></div>
+  </div>
+  <nav class="mode-tabs" role="tablist">
+    <button class="mode-tab active" data-mode="sumo">🛡️ Sumo 10×10cm</button>
+    <button class="mode-tab" data-mode="soccer4">⚽ Soccer 4WD</button>
+    <button class="mode-tab" data-mode="soccer2">⚽ Soccer 2WD</button>
+    <button class="mode-tab" data-mode="lf">〰️ Line Follower PID</button>
+    <button class="mode-tab" data-mode="custom">✏️ Custom / Tersimpan</button>
+  </nav>
+  <div class="header-actions">
+    <select id="projectPreset" class="select-compact">
+      <option>Soccer_4WD_Default</option>
+      <option>Sumo_10x10_Light</option>
+      <option>LF_PID_8Ch</option>
+    </select>
+    <button id="btnCheckDesign" class="btn-icon" title="Check Design">🩺</button>
+    <a class="btn-icon" href="https://wa.me/628551291055" target="_blank" title="WhatsApp">💬</a>
+  </div>
+</header>
+
+<!-- ============ MAIN ============ -->
+<main class="app-main">
+
+  <!-- ===== LEFT SIDEBAR: TABBED PARAMETERS ===== -->
+  <aside class="sidebar sidebar-left" id="paramPanel">
+    <div class="tab-nav" role="tablist">
+      <button class="tab-btn active" data-tab="chassis">📐 Sasis</button>
+      <button class="tab-btn" data-tab="motor">⚙️ Motor</button>
+      <button class="tab-btn" data-tab="power">🔋 Daya</button>
+      <button class="tab-btn" data-tab="mcu">🎛️ MCU</button>
+      <button class="tab-btn" data-tab="layout">📍 Layout</button>
+      <button class="tab-btn" data-tab="export">📤 Export</button>
+    </div>
+
+    <!-- TAB: CHASSIS -->
+    <section class="tab-content active" id="tab-chassis">
+      <details class="accordion" open>
+        <summary class="accordion-header">📐 Dimensi & Bentuk Plat</summary>
+        <div class="accordion-body">
+          <label>Kategori Lomba
+            <select id="category">
+              <option value="soccer">⚽ Soccer Bot</option>
+              <option value="lf">〰️ Line Follower</option>
+              <option value="sumo">🛡️ Sumo Bot</option>
+            </select>
+          </label>
+          <label>Bentuk Sasis
+            <select id="chassisShape">
+              <option value="square">Persegi Siku (90°)</option>
+              <option value="chamfer">Persegi Chamfer</option>
+              <option value="fillet">Rounded Fillet</option>
+              <option value="oval">Oval / Aerodinamis</option>
+              <option value="tapered">Tapered Depan</option>
+              <option value="tbone">〰️ T-Bone / Neck LF</option>
+            </select>
+          </label>
+          <div class="row-2">
+            <label>Panjang (mm)<input type="number" id="length" value="100" min="20" max="500" /></label>
+            <label>Lebar (mm)<input type="number" id="width" value="100" min="20" max="500" /></label>
+          </div>
+          <label>Tebal Plat
+            <select id="thickness">
+              <option value="1.6">1.6 mm (FR4 PCB)</option>
+              <option value="2.0">2.0 mm (Alu/Akrilik)</option>
+              <option value="3.0" selected>3.0 mm (Akrilik/G10)</option>
+              <option value="4.0">4.0 mm (Polycarb)</option>
+              <option value="5.0">5.0 mm (Heavy)</option>
+            </select>
+          </label>
+          <label>Radius Sudut (mm)<input type="number" id="radius" value="5" min="0" max="50" /></label>
+          <label>Rasio Lebar Depan: <span id="frontRatioVal">50%</span>
+            <input type="range" id="frontRatio" min="20" max="80" value="50" />
+          </label>
+        </div>
+      </details>
+
+      <details class="accordion">
+        <summary class="accordion-header">🧱 Sasis Tumpuk (2-Deck)</summary>
+        <div class="accordion-body">
+          <label><input type="checkbox" id="dualDeck" /> Aktifkan Deck Atas + 4× Spacer M3</label>
+          <label>Tinggi Spacer (mm)<input type="number" id="spacerHeight" value="20" /></label>
+          <label>Lubang Spacer
+            <select id="spacerHole">
+              <option value="2.6">M2.5 (Ø2.6 mm)</option>
+              <option value="3.2" selected>M3 (Ø3.2 mm)</option>
+              <option value="4.2">M4 (Ø4.2 mm)</option>
+            </select>
+          </label>
+          <label>Mode Posisi Spacer
+            <select id="spacerMode">
+              <option value="auto">🛡️ Otomatis (Hindari Coakan)</option>
+              <option value="edge">📏 Manual (Jarak Tepi X & Y)</option>
+              <option value="coord">🎯 Manual 4 Titik (X, Y)</option>
+            </select>
+          </label>
+          <div id="spacerEdgeInputs" class="row-2" hidden>
+            <label>Jarak Tepi X<input type="number" id="spacerEdgeX" value="5" /></label>
+            <label>Jarak Tepi Y<input type="number" id="spacerEdgeY" value="5" /></label>
+          </div>
+          <div id="spacerCoordInputs" hidden>
+            <div class="row-2">
+              <label>1. Blkg-Kiri X<input type="number" id="sp1x" value="10" /></label>
+              <label>Y<input type="number" id="sp1y" value="10" /></label>
+            </div>
+            <div class="row-2">
+              <label>2. Blkg-Kanan X<input type="number" id="sp2x" value="90" /></label>
+              <label>Y<input type="number" id="sp2y" value="10" /></label>
+            </div>
+            <div class="row-2">
+              <label>3. Dpn-Kanan X<input type="number" id="sp3x" value="90" /></label>
+              <label>Y<input type="number" id="sp3y" value="90" /></label>
+            </div>
+            <div class="row-2">
+              <label>4. Dpn-Kiri X<input type="number" id="sp4x" value="10" /></label>
+              <label>Y<input type="number" id="sp4y" value="90" /></label>
+            </div>
+          </div>
+          <button id="btnSafeSpacer" class="btn-secondary">📋 Ambil Posisi Aman</button>
+          <label><input type="checkbox" id="frontMark" checked /> Ukiran ▲ FRONT (ENGRAVE)</label>
+        </div>
+      </details>
+
+      <details class="accordion">
+        <summary class="accordion-header">⚖️ Weight Reduction & Slot Kabel</summary>
+        <div class="accordion-body">
+          <label>Pola
+            <select id="weightPattern">
+              <option value="none">None (Plat Penuh)</option>
+              <option value="hex">Hexagon (Sarang Lebah)</option>
+              <option value="oct">Octagon (Segi Delapan)</option>
+              <option value="slot">Rounded Slot (Kapsul)</option>
+            </select>
+          </label>
+          <div class="row-2">
+            <label>Baris<input type="number" id="wRows" value="3" /></label>
+            <label>Kolom<input type="number" id="wCols" value="3" /></label>
+          </div>
+          <label><input type="checkbox" id="zipTieSlots" /> Lubang Kabel Tis (3×8 mm)</label>
+        </div>
+      </details>
+
+      <details class="accordion">
+        <summary class="accordion-header">🏆 Modul Lomba</summary>
+        <div class="accordion-body">
+          <label>Bentuk Cekungan Bola
+            <select id="ballShape">
+              <option value="half">🌗 Setengah Lingkaran</option>
+              <option value="box">⬜ Kotak (Persegi)</option>
+            </select>
+          </label>
+          <label>Diameter Bola
+            <select id="ballDiam">
+              <option value="42.7">42.7 mm (Golf)</option>
+              <option value="40.0">40.0 mm (Pingpong)</option>
+              <option value="65.0">65.0 mm (RoboCup)</option>
+            </select>
+          </label>
+          <div class="row-2">
+            <label>Kedalaman (mm)<input type="number" id="ballDepth" value="20" /></label>
+            <label>Lebar (mm)<input type="number" id="ballWidth" value="45" /></label>
+          </div>
+          <label>Bentuk Sensor Array
+            <select id="sensorShape">
+              <option value="straight">➖ Lurus</option>
+              <option value="curved">🌙 Melengkung</option>
+            </select>
+          </label>
+          <label>Kanal Sensor IR
+            <select id="sensorCh">
+              <option value="5">5 Channel</option>
+              <option value="8">8 Channel</option>
+              <option value="12" selected>12 Channel</option>
+              <option value="14">14 Channel</option>
+              <option value="16">16 Channel</option>
+            </select>
+          </label>
+          <div class="row-2">
+            <label>Lebar Kepala (mm)<input type="number" id="sensorHeadW" value="80" /></label>
+            <label>Panjang Kepala (mm)<input type="number" id="sensorHeadL" value="25" /></label>
+          </div>
+          <div class="row-2">
+            <label>Body Belakang (mm)<input type="number" id="sensorBody" value="30" /></label>
+            <label>Panjang Leher (mm)<input type="number" id="sensorNeck" value="20" /></label>
+          </div>
+          <label>Lebar Leher Truss (mm)<input type="number" id="neckTruss" value="15" /></label>
+          <label>Total Panjang LF (Otomatis): <strong id="lfTotalLen">155 mm</strong></label>
+          <div id="curvedSensorOpts" hidden>
+            <label>Derajat Kelengkungan: <span id="curveDegVal">65°</span>
+              <input type="range" id="curveDeg" min="30" max="120" value="65" />
+            </label>
+            <label>Arah Lengkung
+              <select id="curveDir">
+                <option value="convex">Cembung Depan (∩)</option>
+                <option value="concave">Cekung Belakang (∪)</option>
+              </select>
+            </label>
+          </div>
+        </div>
+      </details>
+
+      <details class="accordion">
+        <summary class="accordion-header">🛞 Sistem Roda & Coakan</summary>
+        <div class="accordion-body">
+          <label>Penggerak
+            <select id="driveType">
+              <option value="2wd-rear">2WD Belakang</option>
+              <option value="2wd-pivot">2WD Tengah (Pivot)</option>
+              <option value="4wd" selected>4WD Skid-Steer</option>
+            </select>
+          </label>
+          <label>Posisi Roda
+            <select id="wheelPos">
+              <option value="inboard" selected>Inboard (Coakan)</option>
+              <option value="outboard">Outboard (Luar)</option>
+            </select>
+          </label>
+          <label>Clearance Ban (mm)<input type="number" id="wheelClearance" value="3" step="0.5" /></label>
+          <label>Dogbone CNC
+            <select id="dogbone">
+              <option value="0" selected>0 mm (Tanpa)</option>
+              <option value="1.5">1.5 mm</option>
+              <option value="2.0">2.0 mm</option>
+              <option value="3.175">3.175 mm (1/8")</option>
+            </select>
+          </label>
+        </div>
+      </details>
+
+      <details class="accordion">
+        <summary class="accordion-header">🎯 Ball Caster Depan</summary>
+        <div class="accordion-body">
+          <label>Pola Baut Caster
+            <select id="casterPattern">
+              <option value="4sq">4 Baut Persegi (4×)</option>
+              <option value="2side">2 Baut Samping (Kiri-Kanan)</option>
+              <option value="2fb">2 Baut Depan-Belakang</option>
+              <option value="3tri">3 Baut Segitiga (3×)</option>
+            </select>
+          </label>
+          <div class="row-2">
+            <label>Offset Y dari Kepala<input type="number" id="casterOffY" value="54" /></label>
+            <label>Jarak Baut X (Pitch)<input type="number" id="casterPitchX" value="20" /></label>
+          </div>
+          <div class="row-2">
+            <label>Jarak Baut Y<input type="number" id="casterPitchY" value="20" /></label>
+            <label>Dia. Baut (mm)<input type="number" id="casterBolt" value="3" step="0.1" /></label>
+          </div>
+          <label>Lubang Bola Tengah (mm)<input type="number" id="casterHole" value="16" /></label>
+          <div class="info-box small">Posisi Caster Y: <strong id="casterPosY">+54.0 mm</strong> (Auto-sync)</div>
+        </div>
+      </details>
+
+      <details class="accordion">
+        <summary class="accordion-header">📡 Sensor ToF (Time-of-Flight)</summary>
+        <div class="accordion-body">
+          <label>Jumlah Sensor ToF
+            <select id="tofCount">
+              <option value="2">2 Sensor</option>
+              <option value="3">3 Sensor</option>
+              <option value="5">5 Sensor</option>
+            </select>
+          </label>
+          <label>Sudut Sebaran (°)<input type="number" id="tofAngle" value="90" min="30" max="180" /></label>
+        </div>
+      </details>
+    </section>
+
+    <!-- TAB: MOTOR -->
+    <section class="tab-content" id="tab-motor" hidden>
+      <details class="accordion" open>
+        <summary class="accordion-header">⚙️ Dinamo / Gearbox</summary>
+        <div class="accordion-body">
+          <label>Model Dinamo
+            <select id="motorModel">
+              <option value="n20">N20 Micro Metal (24×12×10 mm)</option>
+              <option value="ga12">GA12-N20 Encoder (32×12×10 mm)</option>
+              <option value="jga25" selected>JGA25-370 (52×25×25 mm)</option>
+              <option value="jgb37">JGB37-520 High Torque (65×37×37 mm)</option>
+              <option value="tt-straight">TT Kuning Lurus</option>
+              <option value="tt-90">TT Kuning Siku 90°</option>
+              <option value="tt-vert">TT Kuning Vertikal</option>
+              <option value="custom">Custom Motor (Input Manual)</option>
+            </select>
+          </label>
+          <label>Orientasi Flip Gearbox
+            <select id="motorOrient">
+              <option value="normal">⬆️ Normal (Menghadap Depan)</option>
+              <option value="flip">⬇️ Flip Vertikal (Menghadap Belakang)</option>
+              <option value="4wd-back">↕️ 4WD Saling Membelakangi</option>
+            </select>
+          </label>
+          <div class="info-box small" id="motorPhysInfo">
+            Fisik: 52×25×25 mm | Shaft: Ø4mm
+          </div>
+          <div id="motorCustomInputs" hidden>
+            <div class="row-2">
+              <label>Panjang (mm)<input type="number" id="motorL" value="52" /></label>
+              <label>Lebar (mm)<input type="number" id="motorW" value="25" /></label>
+            </div>
+            <label>Shaft Ø (mm)<input type="number" id="motorShaft" value="4" step="0.1" /></label>
+          </div>
+          <label>RPM<input type="number" id="motorRPM" value="300" /></label>
+          <label>Volt
+            <select id="motorVolt">
+              <option>3V DC</option><option selected>6V DC</option><option>12V DC</option>
+            </select>
+          </label>
+          <label>Gear Ratio<input type="number" id="gearRatio" value="30" /></label>
+          <label><input type="checkbox" id="motorBracketHoles" checked /> Lubang Baut Bracket Motor Otomatis</label>
+        </div>
+      </details>
+
+      <details class="accordion">
+        <summary class="accordion-header">🛞 Ban & Rekomendasi</summary>
+        <div class="accordion-body">
+          <label>Preset
+            <select id="tirePreset">
+              <option value="custom">✏️ Custom Diameter & Lebar</option>
+              <option value="sumo32">Ban Silikon Mini Sumo (Ø32×15)</option>
+              <option value="lf34">Ban Busa LF (Ø34×22)</option>
+              <option value="omni48" selected>Omni Wheel 48mm (Ø48×19)</option>
+              <option value="omni58">Omni Wheel 58mm (Ø58×26)</option>
+              <option value="tt65">Ban Karet TT (Ø65×26)</option>
+            </select>
+          </label>
+          <div class="row-2">
+            <label>Dia (mm)<input type="number" id="tireDia" value="48" /></label>
+            <label>Lebar (mm)<input type="number" id="tireWidth" value="19" /></label>
+          </div>
+          <label>Tapak
+            <select id="tireTread">
+              <option value="silicone">Silicone</option>
+              <option value="foam">Foam</option>
+              <option value="rubber">Rubber</option>
+              <option value="omni" selected>Omni</option>
+            </select>
+          </label>
+          <div class="recommend-box" id="tireRecommend">
+            <b>🧮 Rekomendasi Formula:</b> Ø48 × 19 mm<br/>
+            <small>Target v = 2.0 m/s @ 800 RPM</small>
+          </div>
+          <button id="btnApplyRecommend" class="btn-primary">✨ Terapkan Rekomendasi</button>
+        </div>
+      </details>
+    </section>
+
+    <!-- TAB: POWER -->
+    <section class="tab-content" id="tab-power" hidden>
+      <details class="accordion" open>
+        <summary class="accordion-header">🔋 Paket Baterai</summary>
+        <div class="accordion-body">
+          <label>Jenis Sel
+            <select id="batteryType">
+              <option>Li-Ion 18650 (65.0×18.4 mm • 3.7V)</option>
+              <option>Li-Ion 14500 (50.5×14.5 mm • 3.7V)</option>
+              <option selected>LiPo 2S 500mAh (55×30 mm • 7.4V)</option>
+              <option>LiPo 2S 1000mAh (70×34 mm • 7.4V)</option>
+              <option>LiPo 3S 850mAh (68×35 mm • 11.1V)</option>
+              <option>AA NiMH Cell (50.5×14.5 mm • 1.2V)</option>
+            </select>
+          </label>
+          <label>Jumlah Unit
+            <select id="batteryQty">
+              <option>1 Unit</option><option selected>2 Unit (Seri)</option>
+              <option>3 Unit</option><option>4 Unit</option><option>6 Unit</option>
+            </select>
+          </label>
+          <label>Susunan
+            <select id="batteryLayout">
+              <option>Berjajar (1×N)</option>
+              <option>Memanjang (N×1)</option>
+              <option>Grid 2 Baris (2×N)</option>
+            </select>
+          </label>
+          <div class="info-box" id="batteryInfo">
+            Paket Baterai: 41.8×70.0 mm | Total: 7.4V | Berat: ~100g
+          </div>
+        </div>
+      </details>
+
+      <details class="accordion">
+        <summary class="accordion-header">⚡ Regulator</summary>
+        <div class="accordion-body">
+          <label>Step-Up / Step-Down
+            <select id="regulator">
+              <option>Direct Battery</option>
+              <option selected>MT3608 Step-Up</option>
+              <option>XL6009 Step-Up</option>
+              <option>LM2596 Step-Down</option>
+              <option>Mini-360 Buck</option>
+              <option>Pololu S7V7F5</option>
+            </select>
+          </label>
+          <div class="info-box" id="regulatorInfo">
+            ✓ Tegangan baterai 7.4V + MT3608 Step-Up siap menyuplai dinamo 12V.
+          </div>
+        </div>
+      </details>
+    </section>
+
+    <!-- TAB: MCU -->
+    <section class="tab-content" id="tab-mcu" hidden>
+      <details class="accordion" open>
+        <summary class="accordion-header">🧠 Mikrokontroler (MCU)</summary>
+        <div class="accordion-body">
+          <label>Pilih MCU
+            <select id="mcuModel">
+              <option>ESP-01 / ESP-01S (24.7×14.3 mm)</option>
+              <option selected>ESP32-C3 SuperMini (22.5×18.0 mm)</option>
+              <option>WeMos D1 Mini (34.2×25.6 mm)</option>
+              <option>Arduino Nano (45.0×18.0 mm)</option>
+              <option>ESP32 DevKit V1 (51.5×28.0 mm)</option>
+              <option>ESP32-S3 DevKitC-1 (62.7×25.4 mm)</option>
+              <option>STM32 BlackPill (53.0×22.8 mm)</option>
+              <option>Raspberry Pi Pico (51.0×21.0 mm)</option>
+              <option>Arduino Uno R3 (68.6×53.4 mm)</option>
+            </select>
+          </label>
+        </div>
+      </details>
+      <details class="accordion">
+        <summary class="accordion-header">🔌 Driver Motor</summary>
+        <div class="accordion-body">
+          <label>Driver
+            <select id="driverModel">
+              <option selected>DRV8833 (18.5×16)</option>
+              <option>TB6612FNG (20.5×20.5)</option>
+              <option>MX1508 (24.7×21)</option>
+              <option>L298N (43×43)</option>
+              <option>BTS7960 (50×50)</option>
+            </select>
+          </label>
+          <label>Jumlah
+            <select id="driverQty">
+              <option selected>1× Modul (Single)</option>
+              <option>2× Modul (Dual 4WD)</option>
+            </select>
+          </label>
+        </div>
+      </details>
+    </section>
+
+    <!-- TAB: LAYOUT -->
+    <section class="tab-content" id="tab-layout" hidden>
+      <div class="inspector">
+        <h4>⚡ Inspector Komponen</h4>
+        <div class="inspector-tools">
+          <button id="btnAutoArrange" class="btn-secondary">⚡ Auto-Arrange</button>
+          <button class="chip active" data-comp="bat">🔋 Bat</button>
+          <button class="chip" data-comp="mcu">🧠 MCU</button>
+          <button class="chip" data-comp="drv">🔌 Drv</button>
+          <button class="chip" data-comp="drv2">🔌 Drv2</button>
+          <button class="chip" data-comp="reg">⚡ Reg</button>
+        </div>
+        <div class="row-2">
+          <label>X (mm)<input type="number" id="compX" value="0" step="0.5" /></label>
+          <label>Y (mm)<input type="number" id="compY" value="0" step="0.5" /></label>
+        </div>
+        <label>Rotasi: <span id="compRotVal">0°</span>
+          <input type="range" id="compRot" min="0" max="360" step="15" value="0" />
+        </label>
+        <label>Level Deck
+          <select id="compDeck">
+            <option>Deck 1 (Bawah)</option>
+            <option>Deck 2 (Atas)</option>
+          </select>
+        </label>
+        <div class="dpad">
+          <button data-dir="up">▲ Y+</button>
+          <div class="dpad-mid">
+            <button data-dir="left">◀ X-</button>
+            <span>X=0</span>
+            <button data-dir="right">X+ ▶</button>
+          </div>
+          <button data-dir="down">Y- ▼</button>
+        </div>
+      </div>
+
+      <div class="axis-panel">
+        <h4>🎚️ Sumbu Roda & Wheelbase</h4>
+        <label>Offset Sumbu Y (%): <span id="axisOffVal">0%</span>
+          <input type="range" id="axisOffset" min="-30" max="30" value="0" />
+        </label>
+        <label>Wheelbase 4WD (mm)<input type="number" id="wheelbase" value="90" /></label>
+      </div>
+
+      <div class="cog-panel">
+        <h4>🎯 Current CoG vs Target</h4>
+        <label><input type="checkbox" id="showCoG" checked /> Aktifkan Real CoG & Target (🎯)</label>
+        <div class="cog-display">
+          <div class="cog-item current">🟡 Current: X=<span id="cogCurX">0.0</span>, Y=<span id="cogCurY">+2.4</span> mm</div>
+          <div class="cog-item target">🟢 Target: X=0.0, Y=0.0 mm (Δ <span id="cogDelta">2.4</span> mm)</div>
+        </div>
+      </div>
+
+      <div class="kinematics-panel">
+        <h4>🏎️ Simulasi Kinematika</h4>
+        <div class="kin-row"><span>Top Speed:</span><strong id="topSpeed">2.01 m/s</strong></div>
+        <div class="kin-row"><span>Stall Torque:</span><strong id="stallTorque">0.45 N·m</strong></div>
+        <div class="kin-row"><span>Akselerasi:</span><strong id="accel">3.2 m/s²</strong></div>
+        <div class="kin-row"><span>Estimasi Arus:</span><strong id="currentDraw">1.8 A</strong></div>
+        <div class="kin-row"><span>Runtime (500mAh):</span><strong id="runtime">16 min</strong></div>
+      </div>
+    </section>
+
+    <!-- TAB: EXPORT -->
+    <section class="tab-content" id="tab-export" hidden>
+      <details class="accordion" open>
+        <summary class="accordion-header">📤 Export File</summary>
+        <div class="accordion-body">
+          <button id="btnExportDXF" class="btn-primary">📐 Export DXF R12 (mm)</button>
+          <button id="btnExportSVG" class="btn-primary">🖨️ Export SVG Skala 1:1</button>
+          <button id="btnExportBOM" class="btn-secondary">📋 Ringkasan BOM & Potong</button>
+        </div>
+      </details>
+      <details class="accordion">
+        <summary class="accordion-header">🔗 Wire Routing Estimation</summary>
+        <div class="accordion-body">
+          <div class="info-box small">Estimasi panjang kabel berdasarkan jarak 3D antar komponen</div>
+          <div id="wireRoutingList" class="wire-list"></div>
+        </div>
+      </details>
+      <details class="accordion">
+        <summary class="accordion-header">📂 Manajemen File</summary>
+        <div class="accordion-body">
+          <button id="btnSaveAs" class="btn-primary">💾 Save As...</button>
+          <button id="btnOpen" class="btn-secondary">📂 Open Desain...</button>
+          <button id="btnShowBOM" class="btn-secondary">📋 Daftar Material & BOM</button>
+          <button id="btnShowGuide" class="btn-ghost">❓ Panduan & Shortcut</button>
+        </div>
+      </details>
+    </section>
+  </aside>
+
+  <!-- ===== CENTER: CANVAS ===== -->
+  <section class="canvas-area">
+    <div class="canvas-toolbar">
+      <button id="btnUndo" title="Undo (Ctrl+Z)">↩️ Undo</button>
+      <button id="btnViews" title="Tampak D/S/B">📐 Tampak D/S/B</button>
+      <button id="btnGrid" title="Grid Blueprint">🔲 Grid</button>
+      <button id="btnCogDim" title="Dimensi CoG">🎯</button>
+      <button id="btnZoomIn">+</button>
+      <button id="btnZoomOut">−</button>
+      <button id="btnCenter">⌖</button>
+    </div>
+    <canvas id="cadCanvas" width="1200" height="800"></canvas>
+    <footer class="status-bar">
+      <span>Speed: <strong id="statSpeed">2.01 m/s</strong></span>
+      <span>ΔCoG: <strong id="statCoG">0.0 mm</strong></span>
+      <span>Laser Cut: <strong id="statCut">820 mm</strong></span>
+      <span>Berat: <strong id="statWeight">512 g</strong></span>
+      <span class="status-ok">✓ Semua Komponen Muat</span>
+    </footer>
+  </section>
+</main>
+
+<!-- ============ MODALS ============ -->
+<div id="modalSave" class="modal" hidden>
+  <div class="modal-content">
+    <h3>💾 Simpan Desain</h3>
+    <label>Nama Desain<input type="text" id="saveName" placeholder="Proyek_Sumo_v1" /></label>
+    <div class="modal-actions">
+      <button id="btnSaveLocal" class="btn-primary">💾 Simpan di Browser</button>
+      <button id="btnSaveJSON" class="btn-secondary">📥 Unduh File .JSON</button>
+      <button class="btn-ghost" data-close>Batal</button>
+    </div>
+  </div>
+</div>
+
+<div id="modalOpen" class="modal" hidden>
+  <div class="modal-content">
+    <h3>📂 Buka Desain</h3>
+    <label>Pilih File .JSON
+      <input type="file" id="fileOpen" accept=".json" />
+    </label>
+    <div class="info-box small">
+      <b>Riwayat Tersimpan di Browser:</b>
+      <ul id="savedList"></ul>
+    </div>
+    <div class="modal-actions">
+      <button class="btn-ghost" data-close>Tutup</button>
+    </div>
+  </div>
+</div>
+
+<div id="modalBOM" class="modal" hidden>
+  <div class="modal-content">
+    <h3>📋 Bill of Materials</h3>
+    <div id="bomContent" class="bom-list"></div>
+    <div class="modal-actions">
+      <button id="btnCopyBOM" class="btn-primary">📋 Salin Daftar BOM</button>
+      <button id="btnWaBOM" class="btn-secondary">💬 Kirim ke WhatsApp</button>
+      <button class="btn-ghost" data-close>Tutup</button>
+    </div>
+  </div>
+</div>
+
+<div id="modalGuide" class="modal" hidden>
+  <div class="modal-content">
+    <h3>❓ Panduan & Shortcut</h3>
+    <div class="guide-content">
+      <p><b>1. Coakan Sudut Otomatis (&lt; 5 mm):</b><br/>
+      Jika as roda mendekati ujung plat, sudut otomatis dihilangkan (full cutout).</p>
+      <p><b>2. Proyeksi Tampak D/S/B:</b><br/>
+      Aktifkan tombol 📐 untuk gambar ortogonal 3 sisi.</p>
+      <p><b>3. Ekspor Laser/CNC:</b><br/>
+      • DXF R12: Layer warna otomatis (Merah=CUT, Cyan=INNER, Kuning=DRILL, Magenta=ENGRAVE)<br/>
+      • SVG 1:1: Kotak kalibrasi 50mm</p>
+      <p><b>⌨️ Keyboard Shortcut:</b></p>
+      <ul>
+        <li><code>Ctrl+Z</code> : Undo</li>
+        <li><code>Arrow Keys</code> : Geser komponen ±1mm</li>
+        <li><code>R</code> : Putar 0°/90°</li>
+      </ul>
+    </div>
+    <div class="modal-actions">
+      <button class="btn-primary" data-close>Mengerti</button>
+    </div>
+  </div>
+</div>
+
+<div id="modalCheck" class="modal" hidden>
+  <div class="modal-content">
+    <h3>🩺 Engineering Design Check</h3>
+    <div class="info-box small" id="checkStatus">Memulai pemeriksaan sistem...</div>
+    <div class="progress"><div class="progress-bar" id="checkProgress" style="width:0%"></div></div>
+    <div class="score" id="checkScore">Skor Kesiapan: <b>100/100</b></div>
+    <ul id="checkList" class="check-list"></ul>
+    <div class="modal-actions">
+      <button id="btnAutoFix" class="btn-primary">✨ Auto-Fix Semua</button>
+      <button id="btnRecheck" class="btn-secondary">🔄 Analisa Ulang</button>
+      <button class="btn-ghost" data-close>Selesai</button>
+    </div>
+  </div>
+</div>
+
+<div id="updateNotif" class="update-notif" hidden>
+  🔄 Versi baru RoboCAD tersedia! <button id="btnReload">Muat Ulang</button>
+</div>
+
+<!-- ============ SCRIPTS ============ -->
+<script src="assets/js/state.js"></script>
+<script src="assets/js/validators.js"></script>
+<script src="assets/js/canvas2d.js"></script>
+<script src="assets/js/exporters.js"></script>
+<script src="assets/js/app.js"></script>
+</body>
+</html>
