@@ -5,9 +5,182 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
 <meta name="theme-color" content="#0a0e1a" />
 <title>RoboCAD Design — By DmarchX Robotic</title>
-<link rel="manifest" href="manifest.json" />
-<link rel="stylesheet" href="assets/css/core.min.css" />
-<link rel="stylesheet" href="assets/css/panels.min.css" />
+<style>
+/* ============ RESET & BASE ============ */
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;font-family:'Segoe UI',system-ui,-apple-system,sans-serif;font-size:14px;line-height:1.5;color:var(--text);background:var(--bg);overflow:hidden;-webkit-tap-highlight-color:transparent}
+:root{--bg:#0a0e1a;--bg-panel:#111827;--bg-elev:#1f2937;--text:#e5e7eb;--text-dim:#9ca3af;--text-bright:#fff;--accent:#3b82f6;--accent-hover:#2563eb;--success:#10b981;--warning:#f59e0b;--danger:#ef4444;--border:#374151;--radius:6px;--shadow:0 4px 12px rgba(0,0,0,.3);--sidebar-w:340px}
+body[data-theme="light"]{--bg:#f3f4f6;--bg-panel:#fff;--bg-elev:#e5e7eb;--text:#111827;--text-dim:#6b7280;--border:#d1d5db}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer;border:none;background:none}
+a{color:var(--accent);text-decoration:none}
+[hidden]{display:none!important}
+
+/* ============ HEADER ============ */
+.app-header{display:flex;align-items:center;gap:10px;padding:8px 10px;background:var(--bg-panel);border-bottom:1px solid var(--border);height:52px;flex-wrap:nowrap;overflow-x:auto}
+.brand{display:flex;align-items:center;gap:8px;flex-shrink:0}
+.logo{display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;border-radius:8px;background:linear-gradient(135deg,#3b82f6,#8b5cf6);color:#fff;font-weight:700;font-size:12px;flex-shrink:0}
+.brand h1{font-size:14px;font-weight:700;white-space:nowrap}
+.brand small{color:var(--text-dim);font-size:10px;display:none}
+.mode-tabs{display:flex;gap:3px;margin-left:auto;flex-shrink:0}
+.mode-tab{padding:5px 8px;border-radius:var(--radius);color:var(--text-dim);font-size:11px;transition:.2s;white-space:nowrap}
+.mode-tab:hover{background:var(--bg-elev);color:var(--text)}
+.mode-tab.active{background:var(--accent);color:#fff}
+.header-actions{display:flex;gap:6px;align-items:center;flex-shrink:0}
+.btn-icon{width:32px;height:32px;border-radius:var(--radius);display:inline-flex;align-items:center;justify-content:center;background:var(--bg-elev);transition:.2s;font-size:14px;flex-shrink:0}
+.btn-icon:hover{background:var(--accent);color:#fff}
+.select-compact{padding:5px 8px;background:var(--bg-elev);border:1px solid var(--border);border-radius:var(--radius);font-size:11px;max-width:140px}
+
+/* ============ LAYOUT ============ */
+.app-main{display:grid;grid-template-columns:var(--sidebar-w) 1fr;height:calc(100vh - 52px);position:relative}
+.sidebar{background:var(--bg-panel);border-right:1px solid var(--border);overflow-y:auto;padding:10px;transition:transform .3s ease;z-index:100}
+.sidebar::-webkit-scrollbar{width:5px}
+.sidebar::-webkit-scrollbar-thumb{background:var(--border);border-radius:3px}
+.sidebar-header{display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid var(--border);margin-bottom:10px}
+.sidebar-header h3{font-size:14px}
+.canvas-area{position:relative;display:flex;flex-direction:column;background:var(--bg);min-width:0;overflow:hidden}
+#cadCanvas{flex:1;width:100%;display:block;background:#0a0e1a;touch-action:none}
+
+/* ============ BUTTONS ============ */
+.btn-primary,.btn-secondary,.btn-danger,.btn-ghost{padding:7px 12px;border-radius:var(--radius);font-weight:500;font-size:12px;transition:.2s;display:inline-flex;align-items:center;gap:5px;justify-content:center;width:100%;margin-bottom:5px}
+.btn-primary{background:var(--accent);color:#fff}
+.btn-primary:hover{background:var(--accent-hover)}
+.btn-secondary{background:var(--bg-elev);color:var(--text);border:1px solid var(--border)}
+.btn-secondary:hover{background:var(--border)}
+.btn-danger{background:var(--danger);color:#fff}
+.btn-ghost{background:transparent;color:var(--text-dim)}
+.btn-ghost:hover{background:var(--bg-elev);color:var(--text)}
+
+/* ============ FORMS ============ */
+label{display:block;margin-bottom:8px;font-size:11px;color:var(--text-dim)}
+input[type="text"],input[type="number"],input[type="password"],select{width:100%;padding:5px 8px;background:var(--bg-elev);border:1px solid var(--border);border-radius:var(--radius);margin-top:3px;font-size:12px}
+input[type="range"]{width:100%;margin-top:3px;accent-color:var(--accent)}
+input[type="checkbox"]{margin-right:5px;accent-color:var(--accent)}
+.row-2{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+
+/* ============ STATUS BAR ============ */
+.status-bar{display:flex;gap:12px;padding:6px 12px;background:var(--bg-panel);border-top:1px solid var(--border);font-size:11px;color:var(--text-dim);flex-wrap:wrap;align-items:center}
+.status-bar strong{color:var(--text-bright)}
+.status-ok{color:var(--success);margin-left:auto}
+
+/* ============ MODAL ============ */
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;z-index:1000;backdrop-filter:blur(4px);padding:16px}
+.modal-content{background:var(--bg-panel);border:1px solid var(--border);border-radius:12px;padding:20px;width:100%;max-width:480px;box-shadow:var(--shadow);max-height:85vh;overflow-y:auto}
+.modal-content h3{margin-bottom:14px;font-size:16px}
+.modal-actions{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:14px}
+
+/* ============ INFO BOX ============ */
+.info-box{padding:8px 10px;background:rgba(59,130,246,.1);border-left:3px solid var(--accent);border-radius:var(--radius);font-size:11px;margin:6px 0;color:var(--text)}
+.info-box.small{padding:6px 8px;font-size:10px}
+.recommend-box{padding:8px;background:rgba(16,185,129,.08);border:1px solid rgba(16,185,129,.3);border-radius:var(--radius);margin:6px 0;font-size:11px}
+
+/* ============ CHIPS ============ */
+.chip{padding:3px 8px;background:var(--bg-elev);border:1px solid var(--border);border-radius:20px;font-size:10px;transition:.2s}
+.chip:hover{border-color:var(--accent)}
+.chip.active{background:var(--accent);color:#fff;border-color:var(--accent)}
+
+/* ============ PROGRESS ============ */
+.progress{height:5px;background:var(--bg-elev);border-radius:3px;overflow:hidden;margin:10px 0}
+.progress-bar{height:100%;background:linear-gradient(90deg,var(--accent),var(--success));transition:width .3s}
+.score{text-align:center;font-size:14px;margin:10px 0}
+.score b{color:var(--success);font-size:18px}
+
+/* ============ D-PAD ============ */
+.dpad{display:flex;flex-direction:column;align-items:center;gap:3px;margin-top:8px}
+.dpad-mid{display:flex;gap:3px;align-items:center}
+.dpad button{width:36px;height:28px;background:var(--bg-elev);border:1px solid var(--border);border-radius:4px;color:var(--text);font-size:11px}
+.dpad button:hover{background:var(--accent);color:#fff}
+.dpad span{padding:0 6px;font-size:10px;color:var(--text-dim)}
+
+/* ============ BACKDROP ============ */
+.sidebar-backdrop{position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:90;backdrop-filter:blur(2px);display:none}
+.sidebar-backdrop.show{display:block}
+
+/* ============ MOBILE HIDDEN ============ */
+.mobile-only{display:none}
+
+/* ============ TABS & ACCORDION ============ */
+.tab-nav{display:flex;gap:2px;background:var(--bg-elev);padding:3px;border-radius:var(--radius);margin-bottom:10px;overflow-x:auto;scrollbar-width:none;flex-shrink:0}
+.tab-nav::-webkit-scrollbar{display:none}
+.tab-btn{flex:1;padding:7px 4px;border-radius:4px;font-size:10px;color:var(--text-dim);white-space:nowrap;transition:.2s}
+.tab-btn:hover{color:var(--text);background:rgba(255,255,255,.03)}
+.tab-btn.active{background:var(--accent);color:#fff;box-shadow:0 2px 6px rgba(59,130,246,.3)}
+.tab-content{animation:fadeIn .25s ease}
+@keyframes fadeIn{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+
+.accordion{background:var(--bg-elev);border:1px solid var(--border);border-radius:var(--radius);margin-bottom:6px;overflow:hidden}
+.accordion-header{display:flex;align-items:center;justify-content:space-between;padding:9px 10px;font-size:12px;font-weight:500;cursor:pointer;user-select:none;transition:.2s;list-style:none}
+.accordion-header::-webkit-details-marker{display:none}
+.accordion-header::after{content:"▾";color:var(--text-dim);transition:transform .2s;font-size:10px}
+.accordion[open] .accordion-header::after{transform:rotate(180deg)}
+.accordion-header:hover{background:rgba(255,255,255,.03)}
+.accordion-body{padding:10px;border-top:1px solid var(--border)}
+
+.canvas-toolbar{display:flex;gap:3px;padding:6px 8px;background:var(--bg-panel);border-bottom:1px solid var(--border);flex-wrap:wrap;align-items:center}
+.canvas-toolbar button{padding:5px 10px;background:var(--bg-elev);border:1px solid var(--border);border-radius:4px;color:var(--text);font-size:12px;transition:.2s;white-space:nowrap}
+.canvas-toolbar button:hover{background:var(--accent);color:#fff;border-color:var(--accent)}
+
+.inspector,.axis-panel,.cog-panel,.kinematics-panel{background:var(--bg-elev);border:1px solid var(--border);border-radius:var(--radius);padding:10px;margin-bottom:10px}
+.inspector h4,.axis-panel h4,.cog-panel h4,.kinematics-panel h4{font-size:12px;margin-bottom:8px}
+.inspector-tools{display:flex;gap:3px;flex-wrap:wrap;margin-bottom:8px}
+.inspector-tools button{flex:1;min-width:50px;font-size:10px;padding:4px}
+
+.cog-display{display:flex;flex-direction:column;gap:5px;margin-top:6px}
+.cog-item{padding:6px 8px;border-radius:var(--radius);font-size:11px;font-family:'Courier New',monospace}
+.cog-item.current{background:rgba(245,158,11,.1);border-left:3px solid var(--warning)}
+.cog-item.target{background:rgba(16,185,129,.1);border-left:3px solid var(--success)}
+
+.kin-row{display:flex;justify-content:space-between;padding:5px 0;border-bottom:1px solid var(--border);font-size:11px}
+.kin-row:last-child{border-bottom:none}
+.kin-row strong{color:var(--accent);font-family:'Courier New',monospace}
+
+/* ============ MOBILE BREAKPOINT ============ */
+@media (max-width: 768px) {
+  .mobile-only{display:inline-flex}
+  .brand small{display:none}
+  .mode-tabs{margin-left:4px}
+  .mode-tab{padding:4px 6px;font-size:10px}
+  .select-compact{max-width:100px;font-size:10px}
+  
+  .app-main{grid-template-columns:1fr}
+  
+  .sidebar{
+    position:fixed;
+    top:52px;
+    left:0;
+    bottom:0;
+    width:85%;
+    max-width:320px;
+    z-index:100;
+    transform:translateX(-110%);
+    box-shadow:4px 0 20px rgba(0,0,0,.5);
+    transition:transform .3s cubic-bezier(.4,0,.2,1);
+  }
+  .sidebar.open{
+    transform:translateX(0);
+  }
+  
+  .canvas-area{width:100%}
+  #cadCanvas{width:100%;height:100%}
+  
+  .canvas-toolbar{flex-wrap:wrap;gap:2px;padding:6px}
+  .canvas-toolbar button{padding:5px 8px;font-size:11px}
+  
+  .status-bar{font-size:10px;gap:8px;padding:5px 8px}
+  .status-bar span{flex:1 1 auto;min-width:0}
+  
+  .modal-content{padding:16px;max-width:100%}
+  .modal-actions{grid-template-columns:1fr}
+}
+
+@media (max-width: 480px) {
+  .brand h1{font-size:12px}
+  .logo{width:28px;height:28px;font-size:10px}
+  .mode-tab{padding:3px 5px;font-size:9px}
+  .header-actions .btn-icon{width:28px;height:28px;font-size:12px}
+  .tab-btn{font-size:9px;padding:5px 3px}
+}
+</style>
 </head>
 <body data-theme="dark">
 
@@ -40,7 +213,7 @@
 <main class="app-main">
 
   <!-- ===== LEFT SIDEBAR ===== -->
-  <aside class="sidebar sidebar-left" id="paramPanel">
+  <aside class="sidebar" id="paramPanel">
     <div class="sidebar-header mobile-only">
       <h3>📐 Panel Parameter</h3>
       <button id="btnCloseSidebar" class="btn-icon">✕</button>
@@ -98,118 +271,6 @@
       </details>
 
       <details class="accordion">
-        <summary class="accordion-header">🧱 Sasis Tumpuk (2-Deck)</summary>
-        <div class="accordion-body">
-          <label><input type="checkbox" id="dualDeck" /> Aktifkan Deck Atas + 4× Spacer M3</label>
-          <label>Tinggi Spacer (mm)<input type="number" id="spacerHeight" value="20" /></label>
-          <label>Lubang Spacer
-            <select id="spacerHole">
-              <option value="2.6">M2.5 (Ø2.6 mm)</option>
-              <option value="3.2" selected>M3 (Ø3.2 mm)</option>
-              <option value="4.2">M4 (Ø4.2 mm)</option>
-            </select>
-          </label>
-          <label>Mode Posisi Spacer
-            <select id="spacerMode">
-              <option value="auto">🛡️ Otomatis (Hindari Coakan)</option>
-              <option value="edge">📏 Manual (Jarak Tepi X & Y)</option>
-              <option value="coord">🎯 Manual 4 Titik (X, Y)</option>
-            </select>
-          </label>
-          <div id="spacerEdgeInputs" class="row-2" hidden>
-            <label>Jarak Tepi X<input type="number" id="spacerEdgeX" value="5" /></label>
-            <label>Jarak Tepi Y<input type="number" id="spacerEdgeY" value="5" /></label>
-          </div>
-          <div id="spacerCoordInputs" hidden>
-            <div class="row-2"><label>X1<input type="number" id="sp1x" value="10" /></label><label>Y1<input type="number" id="sp1y" value="10" /></label></div>
-            <div class="row-2"><label>X2<input type="number" id="sp2x" value="90" /></label><label>Y2<input type="number" id="sp2y" value="10" /></label></div>
-            <div class="row-2"><label>X3<input type="number" id="sp3x" value="90" /></label><label>Y3<input type="number" id="sp3y" value="90" /></label></div>
-            <div class="row-2"><label>X4<input type="number" id="sp4x" value="10" /></label><label>Y4<input type="number" id="sp4y" value="90" /></label></div>
-          </div>
-          <button id="btnSafeSpacer" class="btn-secondary">📋 Ambil Posisi Aman</button>
-          <label><input type="checkbox" id="frontMark" checked /> Ukiran ▲ FRONT (ENGRAVE)</label>
-        </div>
-      </details>
-
-      <details class="accordion">
-        <summary class="accordion-header">⚖️ Weight Reduction & Slot Kabel</summary>
-        <div class="accordion-body">
-          <label>Pola
-            <select id="weightPattern">
-              <option value="none">None (Plat Penuh)</option>
-              <option value="hex">Hexagon (Sarang Lebah)</option>
-              <option value="oct">Octagon (Segi Delapan)</option>
-              <option value="slot">Rounded Slot (Kapsul)</option>
-            </select>
-          </label>
-          <div class="row-2">
-            <label>Baris<input type="number" id="wRows" value="3" /></label>
-            <label>Kolom<input type="number" id="wCols" value="3" /></label>
-          </div>
-          <label><input type="checkbox" id="zipTieSlots" /> Lubang Kabel Tis (3×8 mm)</label>
-        </div>
-      </details>
-
-      <details class="accordion">
-        <summary class="accordion-header">🏆 Modul Lomba</summary>
-        <div class="accordion-body">
-          <label>Bentuk Cekungan Bola
-            <select id="ballShape">
-              <option value="half">🌗 Setengah Lingkaran</option>
-              <option value="box">⬜ Kotak (Persegi)</option>
-            </select>
-          </label>
-          <label>Diameter Bola
-            <select id="ballDiam">
-              <option value="42.7">42.7 mm (Golf)</option>
-              <option value="40.0">40.0 mm (Pingpong)</option>
-              <option value="65.0">65.0 mm (RoboCup)</option>
-            </select>
-          </label>
-          <div class="row-2">
-            <label>Kedalaman (mm)<input type="number" id="ballDepth" value="20" /></label>
-            <label>Lebar (mm)<input type="number" id="ballWidth" value="45" /></label>
-          </div>
-          <label>Bentuk Sensor Array
-            <select id="sensorShape">
-              <option value="straight">➖ Lurus</option>
-              <option value="curved">🌙 Melengkung</option>
-            </select>
-          </label>
-          <label>Kanal Sensor IR
-            <select id="sensorCh">
-              <option value="5">5 Channel</option>
-              <option value="8">8 Channel</option>
-              <option value="12" selected>12 Channel</option>
-              <option value="14">14 Channel</option>
-              <option value="16">16 Channel</option>
-            </select>
-          </label>
-          <div class="row-2">
-            <label>Lebar Kepala (mm)<input type="number" id="sensorHeadW" value="80" /></label>
-            <label>Panjang Kepala (mm)<input type="number" id="sensorHeadL" value="25" /></label>
-          </div>
-          <div class="row-2">
-            <label>Body Belakang (mm)<input type="number" id="sensorBody" value="30" /></label>
-            <label>Panjang Leher (mm)<input type="number" id="sensorNeck" value="20" /></label>
-          </div>
-          <label>Lebar Leher Truss (mm)<input type="number" id="neckTruss" value="15" /></label>
-          <label>Total Panjang LF (Otomatis): <strong id="lfTotalLen">155 mm</strong></label>
-          <div id="curvedSensorOpts" hidden>
-            <label>Derajat Kelengkungan: <span id="curveDegVal">65°</span>
-              <input type="range" id="curveDeg" min="30" max="120" value="65" />
-            </label>
-            <label>Arah Lengkung
-              <select id="curveDir">
-                <option value="convex">Cembung Depan (∩)</option>
-                <option value="concave">Cekung Belakang (∪)</option>
-              </select>
-            </label>
-          </div>
-        </div>
-      </details>
-
-      <details class="accordion">
         <summary class="accordion-header">🛞 Sistem Roda & Coakan</summary>
         <div class="accordion-body">
           <label>Penggerak
@@ -226,52 +287,30 @@
             </select>
           </label>
           <label>Clearance Ban (mm)<input type="number" id="wheelClearance" value="3" step="0.5" /></label>
-          <label>Dogbone CNC
-            <select id="dogbone">
-              <option value="0" selected>0 mm (Tanpa)</option>
-              <option value="1.5">1.5 mm</option>
-              <option value="2.0">2.0 mm</option>
-              <option value="3.175">3.175 mm (1/8")</option>
-            </select>
-          </label>
+          <label>Wheelbase 4WD (mm)<input type="number" id="wheelbase" value="90" /></label>
         </div>
       </details>
 
       <details class="accordion">
-        <summary class="accordion-header">🎯 Ball Caster Depan</summary>
+        <summary class="accordion-header">🏆 Modul Lomba</summary>
         <div class="accordion-body">
-          <label>Pola Baut Caster
-            <select id="casterPattern">
-              <option value="4sq">4 Baut Persegi (4×)</option>
-              <option value="2side">2 Baut Samping (Kiri-Kanan)</option>
-              <option value="2fb">2 Baut Depan-Belakang</option>
-              <option value="3tri">3 Baut Segitiga (3×)</option>
+          <label>Bentuk Sensor Array (LF Only)
+            <select id="sensorShape">
+              <option value="straight">➖ Lurus</option>
+              <option value="curved">🌙 Melengkung</option>
             </select>
           </label>
-          <div class="row-2">
-            <label>Offset Y dari Kepala<input type="number" id="casterOffY" value="54" /></label>
-            <label>Jarak Baut X (Pitch)<input type="number" id="casterPitchX" value="20" /></label>
-          </div>
-          <div class="row-2">
-            <label>Jarak Baut Y<input type="number" id="casterPitchY" value="20" /></label>
-            <label>Dia. Baut (mm)<input type="number" id="casterBolt" value="3" step="0.1" /></label>
-          </div>
-          <label>Lubang Bola Tengah (mm)<input type="number" id="casterHole" value="16" /></label>
-          <div class="info-box small">Posisi Caster Y: <strong id="casterPosY">+54.0 mm</strong> (Auto-sync)</div>
-        </div>
-      </details>
-
-      <details class="accordion">
-        <summary class="accordion-header">📡 Sensor ToF (Time-of-Flight)</summary>
-        <div class="accordion-body">
-          <label>Jumlah Sensor ToF
-            <select id="tofCount">
-              <option value="2">2 Sensor</option>
-              <option value="3">3 Sensor</option>
-              <option value="5">5 Sensor</option>
+          <label>Kanal Sensor IR
+            <select id="sensorCh">
+              <option value="5">5 Channel</option>
+              <option value="8">8 Channel</option>
+              <option value="12" selected>12 Channel</option>
+              <option value="14">14 Channel</option>
+              <option value="16">16 Channel</option>
             </select>
           </label>
-          <label>Sudut Sebaran (°)<input type="number" id="tofAngle" value="90" min="30" max="180" /></label>
+          <label>Lebar Kepala (mm)<input type="number" id="sensorHeadW" value="80" /></label>
+          <label>Panjang Kepala (mm)<input type="number" id="sensorHeadL" value="25" /></label>
         </div>
       </details>
     </section>
@@ -283,31 +322,13 @@
         <div class="accordion-body">
           <label>Model Dinamo
             <select id="motorModel">
-              <option value="n20">N20 Micro Metal (24×12×10 mm)</option>
-              <option value="ga12">GA12-N20 Encoder (32×12×10 mm)</option>
-              <option value="jga25" selected>JGA25-370 (52×25×25 mm)</option>
-              <option value="jgb37">JGB37-520 High Torque (65×37×37 mm)</option>
+              <option value="n20">N20 Micro Metal</option>
+              <option value="ga12">GA12-N20 Encoder</option>
+              <option value="jga25" selected>JGA25-370</option>
+              <option value="jgb37">JGB37-520 High Torque</option>
               <option value="tt-straight">TT Kuning Lurus</option>
-              <option value="tt-90">TT Kuning Siku 90°</option>
-              <option value="tt-vert">TT Kuning Vertikal</option>
-              <option value="custom">Custom Motor (Input Manual)</option>
             </select>
           </label>
-          <label>Orientasi Flip Gearbox
-            <select id="motorOrient">
-              <option value="normal">⬆️ Normal (Menghadap Depan)</option>
-              <option value="flip">⬇️ Flip Vertikal (Menghadap Belakang)</option>
-              <option value="4wd-back">↕️ 4WD Saling Membelakangi</option>
-            </select>
-          </label>
-          <div class="info-box small" id="motorPhysInfo">Fisik: 52×25×25 mm | Shaft: Ø4mm</div>
-          <div id="motorCustomInputs" hidden>
-            <div class="row-2">
-              <label>Panjang (mm)<input type="number" id="motorL" value="52" /></label>
-              <label>Lebar (mm)<input type="number" id="motorW" value="25" /></label>
-            </div>
-            <label>Shaft Ø (mm)<input type="number" id="motorShaft" value="4" step="0.1" /></label>
-          </div>
           <label>RPM<input type="number" id="motorRPM" value="300" /></label>
           <label>Volt
             <select id="motorVolt">
@@ -315,16 +336,15 @@
             </select>
           </label>
           <label>Gear Ratio<input type="number" id="gearRatio" value="30" /></label>
-          <label><input type="checkbox" id="motorBracketHoles" checked /> Lubang Baut Bracket Motor Otomatis</label>
         </div>
       </details>
 
       <details class="accordion">
-        <summary class="accordion-header">🛞 Ban & Rekomendasi</summary>
+        <summary class="accordion-header">🛞 Ban</summary>
         <div class="accordion-body">
           <label>Preset
             <select id="tirePreset">
-              <option value="custom">✏️ Custom Diameter & Lebar</option>
+              <option value="custom">✏️ Custom</option>
               <option value="sumo32">Ban Silikon Mini Sumo (Ø32×15)</option>
               <option value="lf34">Ban Busa LF (Ø34×22)</option>
               <option value="omni48" selected>Omni Wheel 48mm (Ø48×19)</option>
@@ -336,19 +356,6 @@
             <label>Dia (mm)<input type="number" id="tireDia" value="48" /></label>
             <label>Lebar (mm)<input type="number" id="tireWidth" value="19" /></label>
           </div>
-          <label>Tapak
-            <select id="tireTread">
-              <option value="silicone">Silicone</option>
-              <option value="foam">Foam</option>
-              <option value="rubber">Rubber</option>
-              <option value="omni" selected>Omni</option>
-            </select>
-          </label>
-          <div class="recommend-box" id="tireRecommend">
-            <b>🧮 Rekomendasi Formula:</b> Ø48 × 19 mm<br/>
-            <small>Target v = 2.0 m/s @ 800 RPM</small>
-          </div>
-          <button id="btnApplyRecommend" class="btn-primary">✨ Terapkan Rekomendasi</button>
         </div>
       </details>
     </section>
@@ -361,44 +368,16 @@
           <label>Jenis Sel
             <select id="batteryType">
               <option>Li-Ion 18650 (65.0×18.4 mm • 3.7V)</option>
-              <option>Li-Ion 14500 (50.5×14.5 mm • 3.7V)</option>
               <option selected>LiPo 2S 500mAh (55×30 mm • 7.4V)</option>
               <option>LiPo 2S 1000mAh (70×34 mm • 7.4V)</option>
-              <option>LiPo 3S 850mAh (68×35 mm • 11.1V)</option>
-              <option>AA NiMH Cell (50.5×14.5 mm • 1.2V)</option>
             </select>
           </label>
           <label>Jumlah Unit
             <select id="batteryQty">
               <option>1 Unit</option><option selected>2 Unit (Seri)</option>
-              <option>3 Unit</option><option>4 Unit</option><option>6 Unit</option>
+              <option>3 Unit</option><option>4 Unit</option>
             </select>
           </label>
-          <label>Susunan
-            <select id="batteryLayout">
-              <option>Berjajar (1×N)</option>
-              <option>Memanjang (N×1)</option>
-              <option>Grid 2 Baris (2×N)</option>
-            </select>
-          </label>
-          <div class="info-box" id="batteryInfo">Paket Baterai: 41.8×70.0 mm | Total: 7.4V | Berat: ~100g</div>
-        </div>
-      </details>
-
-      <details class="accordion">
-        <summary class="accordion-header">⚡ Regulator</summary>
-        <div class="accordion-body">
-          <label>Step-Up / Step-Down
-            <select id="regulator">
-              <option>Direct Battery</option>
-              <option selected>MT3608 Step-Up</option>
-              <option>XL6009 Step-Up</option>
-              <option>LM2596 Step-Down</option>
-              <option>Mini-360 Buck</option>
-              <option>Pololu S7V7F5</option>
-            </select>
-          </label>
-          <div class="info-box" id="regulatorInfo">✓ Tegangan baterai 7.4V + MT3608 Step-Up siap menyuplai dinamo 12V.</div>
         </div>
       </details>
     </section>
@@ -406,39 +385,23 @@
     <!-- TAB: MCU -->
     <section class="tab-content" id="tab-mcu" hidden>
       <details class="accordion" open>
-        <summary class="accordion-header">🧠 Mikrokontroler (MCU)</summary>
+        <summary class="accordion-header">🧠 Mikrokontroler</summary>
         <div class="accordion-body">
           <label>Pilih MCU
             <select id="mcuModel">
-              <option>ESP-01 / ESP-01S (24.7×14.3 mm)</option>
-              <option selected>ESP32-C3 SuperMini (22.5×18.0 mm)</option>
-              <option>WeMos D1 Mini (34.2×25.6 mm)</option>
-              <option>Arduino Nano (45.0×18.0 mm)</option>
-              <option>ESP32 DevKit V1 (51.5×28.0 mm)</option>
-              <option>ESP32-S3 DevKitC-1 (62.7×25.4 mm)</option>
-              <option>STM32 BlackPill (53.0×22.8 mm)</option>
-              <option>Raspberry Pi Pico (51.0×21.0 mm)</option>
-              <option>Arduino Uno R3 (68.6×53.4 mm)</option>
+              <option>ESP-01 / ESP-01S</option>
+              <option selected>ESP32-C3 SuperMini</option>
+              <option>WeMos D1 Mini</option>
+              <option>Arduino Nano</option>
+              <option>ESP32 DevKit V1</option>
             </select>
           </label>
-        </div>
-      </details>
-      <details class="accordion">
-        <summary class="accordion-header">🔌 Driver Motor</summary>
-        <div class="accordion-body">
-          <label>Driver
+          <label>Driver Motor
             <select id="driverModel">
-              <option selected>DRV8833 (18.5×16)</option>
-              <option>TB6612FNG (20.5×20.5)</option>
-              <option>MX1508 (24.7×21)</option>
-              <option>L298N (43×43)</option>
-              <option>BTS7960 (50×50)</option>
-            </select>
-          </label>
-          <label>Jumlah
-            <select id="driverQty">
-              <option selected>1× Modul (Single)</option>
-              <option>2× Modul (Dual 4WD)</option>
+              <option selected>DRV8833</option>
+              <option>TB6612FNG</option>
+              <option>MX1508</option>
+              <option>L298N</option>
             </select>
           </label>
         </div>
@@ -454,8 +417,6 @@
           <button class="chip active" data-comp="bat">🔋 Bat</button>
           <button class="chip" data-comp="mcu">🧠 MCU</button>
           <button class="chip" data-comp="drv">🔌 Drv</button>
-          <button class="chip" data-comp="drv2">🔌 Drv2</button>
-          <button class="chip" data-comp="reg">⚡ Reg</button>
         </div>
         <div class="row-2">
           <label>X (mm)<input type="number" id="compX" value="0" step="0.5" /></label>
@@ -463,12 +424,6 @@
         </div>
         <label>Rotasi: <span id="compRotVal">0°</span>
           <input type="range" id="compRot" min="0" max="360" step="15" value="0" />
-        </label>
-        <label>Level Deck
-          <select id="compDeck">
-            <option>Deck 1 (Bawah)</option>
-            <option>Deck 2 (Atas)</option>
-          </select>
         </label>
         <div class="dpad">
           <button data-dir="up">▲ Y+</button>
@@ -479,14 +434,6 @@
           </div>
           <button data-dir="down">Y- ▼</button>
         </div>
-      </div>
-
-      <div class="axis-panel">
-        <h4>🎚️ Sumbu Roda & Wheelbase</h4>
-        <label>Offset Sumbu Y (%): <span id="axisOffVal">0%</span>
-          <input type="range" id="axisOffset" min="-30" max="30" value="0" />
-        </label>
-        <label>Wheelbase 4WD (mm)<input type="number" id="wheelbase" value="90" /></label>
       </div>
 
       <div class="cog-panel">
@@ -503,8 +450,6 @@
         <div class="kin-row"><span>Top Speed:</span><strong id="topSpeed">2.01 m/s</strong></div>
         <div class="kin-row"><span>Stall Torque:</span><strong id="stallTorque">0.45 N·m</strong></div>
         <div class="kin-row"><span>Akselerasi:</span><strong id="accel">3.2 m/s²</strong></div>
-        <div class="kin-row"><span>Estimasi Arus:</span><strong id="currentDraw">1.8 A</strong></div>
-        <div class="kin-row"><span>Runtime (500mAh):</span><strong id="runtime">16 min</strong></div>
       </div>
     </section>
 
@@ -518,22 +463,6 @@
           <button id="btnExportBOM" class="btn-secondary">📋 Ringkasan BOM & Potong</button>
         </div>
       </details>
-      <details class="accordion">
-        <summary class="accordion-header">🔗 Wire Routing Estimation</summary>
-        <div class="accordion-body">
-          <div class="info-box small">Estimasi panjang kabel berdasarkan jarak 3D antar komponen</div>
-          <div id="wireRoutingList" class="wire-list"></div>
-        </div>
-      </details>
-      <details class="accordion">
-        <summary class="accordion-header">📂 Manajemen File</summary>
-        <div class="accordion-body">
-          <button id="btnSaveAs" class="btn-primary">💾 Save As...</button>
-          <button id="btnOpen" class="btn-secondary">📂 Open Desain...</button>
-          <button id="btnShowBOM" class="btn-secondary">📋 Daftar Material & BOM</button>
-          <button id="btnShowGuide" class="btn-ghost">❓ Panduan & Shortcut</button>
-        </div>
-      </details>
     </section>
   </aside>
 
@@ -543,7 +472,6 @@
       <button id="btnUndo" title="Undo (Ctrl+Z)">↩️ Undo</button>
       <button id="btnViews" title="Tampak D/S/B">📐 Tampak D/S/B</button>
       <button id="btnGrid" title="Grid Blueprint">🔲 Grid</button>
-      <button id="btnCogDim" title="Dimensi CoG">🎯</button>
       <button id="btnZoomIn">+</button>
       <button id="btnZoomOut">−</button>
       <button id="btnCenter">⌖</button>
@@ -560,56 +488,9 @@
 </main>
 
 <!-- ============ BACKDROP (Mobile) ============ -->
-<div id="sidebarBackdrop" class="sidebar-backdrop mobile-only" hidden></div>
+<div id="sidebarBackdrop" class="sidebar-backdrop"></div>
 
 <!-- ============ MODALS ============ -->
-<div id="modalSave" class="modal" hidden>
-  <div class="modal-content">
-    <h3>💾 Simpan Desain</h3>
-    <label>Nama Desain<input type="text" id="saveName" placeholder="Proyek_Sumo_v1" /></label>
-    <div class="modal-actions">
-      <button id="btnSaveLocal" class="btn-primary">💾 Simpan di Browser</button>
-      <button id="btnSaveJSON" class="btn-secondary">📥 Unduh File .JSON</button>
-      <button class="btn-ghost" data-close>Batal</button>
-    </div>
-  </div>
-</div>
-
-<div id="modalOpen" class="modal" hidden>
-  <div class="modal-content">
-    <h3>📂 Buka Desain</h3>
-    <label>Pilih File .JSON<input type="file" id="fileOpen" accept=".json" /></label>
-    <div class="info-box small"><b>Riwayat Tersimpan di Browser:</b><ul id="savedList"></ul></div>
-    <div class="modal-actions"><button class="btn-ghost" data-close>Tutup</button></div>
-  </div>
-</div>
-
-<div id="modalBOM" class="modal" hidden>
-  <div class="modal-content">
-    <h3>📋 Bill of Materials</h3>
-    <div id="bomContent" class="bom-list"></div>
-    <div class="modal-actions">
-      <button id="btnCopyBOM" class="btn-primary">📋 Salin Daftar BOM</button>
-      <button id="btnWaBOM" class="btn-secondary">💬 Kirim ke WhatsApp</button>
-      <button class="btn-ghost" data-close>Tutup</button>
-    </div>
-  </div>
-</div>
-
-<div id="modalGuide" class="modal" hidden>
-  <div class="modal-content">
-    <h3>❓ Panduan & Shortcut</h3>
-    <div class="guide-content">
-      <p><b>1. Coakan Sudut Otomatis (&lt; 5 mm):</b><br/>Jika as roda mendekati ujung plat, sudut otomatis dihilangkan (full cutout).</p>
-      <p><b>2. Proyeksi Tampak D/S/B:</b><br/>Aktifkan tombol 📐 untuk gambar ortogonal 3 sisi.</p>
-      <p><b>3. Ekspor Laser/CNC:</b><br/>• DXF R12: Layer warna otomatis (Merah=CUT, Cyan=INNER, Kuning=DRILL, Magenta=ENGRAVE)<br/>• SVG 1:1: Kotak kalibrasi 50mm</p>
-      <p><b>⌨️ Keyboard Shortcut:</b></p>
-      <ul><li><code>Ctrl+Z</code> : Undo</li><li><code>Arrow Keys</code> : Geser komponen ±1mm</li><li><code>R</code> : Putar 0°/90°</li></ul>
-    </div>
-    <div class="modal-actions"><button class="btn-primary" data-close>Mengerti</button></div>
-  </div>
-</div>
-
 <div id="modalCheck" class="modal" hidden>
   <div class="modal-content">
     <h3>🩺 Engineering Design Check</h3>
@@ -625,13 +506,663 @@
   </div>
 </div>
 
-<div id="updateNotif" class="update-notif" hidden>🔄 Versi baru RoboCAD tersedia! <button id="btnReload">Muat Ulang</button></div>
+<script>
+/**
+ * RoboCAD 2D Editor - Single File Version
+ * 100% self-contained, no external dependencies
+ */
+(function() {
+  'use strict';
+  console.log('[RoboCAD] Initializing...');
 
-<!-- ============ SCRIPTS ============ -->
-<script src="assets/js/state.js"></script>
-<script src="assets/js/validators.js"></script>
-<script src="assets/js/canvas2d.js"></script>
-<script src="assets/js/exporters.js"></script>
-<script src="assets/js/app.js"></script>
+  // ============ STATE MANAGEMENT ============
+  const state = {
+    project: { name: 'Untitled', category: 'sumo', preset: 'Soccer_4WD_Default' },
+    chassis: { length: 100, width: 100, thickness: 3, radius: 5, frontRatio: 50, shape: 'square' },
+    wheels: { drive: '4wd', position: 'inboard', clearance: 3, wheelbase: 90, axisOffset: 0 },
+    motor: { model: 'jga25', rpm: 300, volt: '6V DC', gearRatio: 30 },
+    tire: { preset: 'omni48', diameter: 48, width: 19, tread: 'omni' },
+    battery: { type: 'LiPo 2S 500mAh', qty: 2 },
+    mcu: { model: 'ESP32-C3 SuperMini' },
+    driver: { model: 'DRV8833', qty: 1 },
+    module: {
+      sensor: { shape: 'straight', ch: 12, headW: 80, headL: 25, body: 30, neck: 20, neckTruss: 15, curveDeg: 65, curveDir: 'convex' },
+      caster: { pattern: '4sq', offY: 54, pitchX: 20, pitchY: 20, bolt: 3, hole: 16 },
+      ball: { shape: 'half', diam: 42.7, depth: 20, width: 45 },
+      tof: { count: 2, angle: 90 }
+    },
+    components: {
+      battery: { x: 0, y: 0, rot: 0 },
+      mcu: { x: 25, y: -25, rot: 0 },
+      driver: { x: -25, y: 25, rot: 0 }
+    },
+    cog: { current: { x: 0, y: 2.4 }, target: { x: 0, y: 0 }, delta: 2.4, show: true },
+    stats: { speed: 2.01, cutLength: 820, weight: 512, stallTorque: 0.45, accel: 3.2 },
+    view: { showViews: false, showGrid: true, zoom: 3.5, panX: 0, panY: 0 }
+  };
+
+  const listeners = {};
+  function on(event, cb) {
+    if (!listeners[event]) listeners[event] = [];
+    listeners[event].push(cb);
+  }
+  function emit(event, data) {
+    if (listeners[event]) listeners[event].forEach(cb => { try { cb(data); } catch(e) { console.error(e); } });
+  }
+
+  function set(path, value) {
+    const keys = path.split('.');
+    const last = keys.pop();
+    const target = keys.reduce((o, k) => o[k] = o[k] || {}, state);
+    if (target[last] === value) return;
+    target[last] = value;
+    emit('change', { path, value });
+    emit('change:' + path, { value });
+  }
+
+  function get(path) {
+    return path.split('.').reduce((o, k) => o?.[k], state);
+  }
+
+  function batch(updates) {
+    Object.entries(updates).forEach(([path, value]) => {
+      const keys = path.split('.');
+      const last = keys.pop();
+      const target = keys.reduce((o, k) => o[k] = o[k] || {}, state);
+      target[last] = value;
+    });
+    emit('change:batch', updates);
+  }
+
+  // ============ CANVAS RENDERER ============
+  const canvas = document.getElementById('cadCanvas');
+  const ctx = canvas.getContext('2d');
+  let zoom = 3.5, panX = 0, panY = 0, showGrid = true, showViews = false;
+  let W = 0, H = 0;
+  let isDragging = false, dragStart = {x:0,y:0}, lastPan = {x:0,y:0};
+
+  function resize() {
+    const rect = canvas.parentElement.getBoundingClientRect();
+    const toolbarH = 40, statusH = 32;
+    const dpr = window.devicePixelRatio || 1;
+    W = rect.width;
+    H = Math.max(300, rect.height - toolbarH - statusH);
+    canvas.width = W * dpr;
+    canvas.height = H * dpr;
+    canvas.style.width = W + 'px';
+    canvas.style.height = H + 'px';
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    render();
+  }
+
+  function render() {
+    if (!W || !H) return;
+    ctx.clearRect(0, 0, W, H);
+    ctx.fillStyle = '#0a0e1a';
+    ctx.fillRect(0, 0, W, H);
+
+    const cx = W / 2 + panX;
+    const cy = H / 2 + panY;
+    const z = zoom;
+
+    if (showGrid) drawGrid(ctx, cx, cy, z, W, H);
+
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.scale(z, z);
+
+    drawChassis(ctx, state);
+    drawComponents(ctx, state);
+    drawWheels(ctx, state);
+    drawConditionalModules(ctx, state);
+    if (state.cog.show) drawCoG(ctx, state);
+
+    ctx.restore();
+
+    if (showViews) drawOrthoViews(ctx, state, W, H);
+  }
+
+  function drawGrid(ctx, cx, cy, z, W, H) {
+    const step = 10 * z;
+    ctx.strokeStyle = '#1a2332';
+    ctx.lineWidth = 0.5;
+    ctx.beginPath();
+    for (let x = cx % step; x < W; x += step) { ctx.moveTo(x, 0); ctx.lineTo(x, H); }
+    for (let y = cy % step; y < H; y += step) { ctx.moveTo(0, y); ctx.lineTo(W, y); }
+    ctx.stroke();
+    
+    const majorStep = 50 * z;
+    ctx.strokeStyle = '#253347';
+    ctx.lineWidth = 0.8;
+    ctx.beginPath();
+    for (let x = cx % majorStep; x < W; x += majorStep) { ctx.moveTo(x, 0); ctx.lineTo(x, H); }
+    for (let y = cy % majorStep; y < H; y += majorStep) { ctx.moveTo(0, y); ctx.lineTo(W, y); }
+    ctx.stroke();
+
+    ctx.strokeStyle = '#ef4444';
+    ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(0, cy); ctx.lineTo(W, cy); ctx.stroke();
+    ctx.strokeStyle = '#10b981';
+    ctx.beginPath(); ctx.moveTo(cx, 0); ctx.lineTo(cx, H); ctx.stroke();
+  }
+
+  function drawChassis(ctx, s) {
+    const { length: L, width: W, radius: R, shape, frontRatio } = s.chassis;
+    const x = -L / 2, y = -W / 2;
+    
+    ctx.strokeStyle = '#3b82f6';
+    ctx.lineWidth = 0.8 / zoom;
+    ctx.fillStyle = 'rgba(59,130,246,0.08)';
+
+    ctx.beginPath();
+    if (shape === 'square') {
+      ctx.rect(x, y, L, W);
+    } else if (shape === 'fillet' || shape === 'chamfer') {
+      const r = Math.min(R, L/2, W/2);
+      ctx.moveTo(x + r, y);
+      ctx.lineTo(x + L - r, y);
+      if (shape === 'fillet') ctx.arcTo(x + L, y, x + L, y + r, r);
+      else ctx.lineTo(x + L, y + r);
+      ctx.lineTo(x + L, y + W - r);
+      if (shape === 'fillet') ctx.arcTo(x + L, y + W, x + L - r, y + W, r);
+      else ctx.lineTo(x + L - r, y + W);
+      ctx.lineTo(x + r, y + W);
+      if (shape === 'fillet') ctx.arcTo(x, y + W, x, y + W - r, r);
+      else ctx.lineTo(x, y + W - r);
+      ctx.lineTo(x, y + r);
+      if (shape === 'fillet') ctx.arcTo(x, y, x + r, y, r);
+      else ctx.lineTo(x + r, y);
+    } else if (shape === 'oval') {
+      ctx.ellipse(0, 0, L/2, W/2, 0, 0, Math.PI*2);
+    } else if (shape === 'tapered') {
+      const fw = W * (frontRatio / 100);
+      ctx.moveTo(-L/2, -fw/2);
+      ctx.lineTo(L/2, -W/2);
+      ctx.lineTo(L/2, W/2);
+      ctx.lineTo(-L/2, fw/2);
+      ctx.closePath();
+    } else if (shape === 'tbone') {
+      const neckW = W * 0.4;
+      const bodyL = L * 0.6;
+      ctx.moveTo(-L/2, -neckW/2);
+      ctx.lineTo(-L/2 + bodyL, -neckW/2);
+      ctx.lineTo(-L/2 + bodyL, -W/2);
+      ctx.lineTo(L/2, -W/2);
+      ctx.lineTo(L/2, W/2);
+      ctx.lineTo(-L/2 + bodyL, W/2);
+      ctx.lineTo(-L/2 + bodyL, neckW/2);
+      ctx.lineTo(-L/2, neckW/2);
+      ctx.closePath();
+    } else {
+      ctx.rect(x, y, L, W);
+    }
+    ctx.fill();
+    ctx.stroke();
+
+    // Center cross
+    ctx.strokeStyle = 'rgba(59,130,246,0.3)';
+    ctx.lineWidth = 0.3 / zoom;
+    ctx.setLineDash([2/zoom, 2/zoom]);
+    ctx.beginPath();
+    ctx.moveTo(0, -W/2 - 5); ctx.lineTo(0, W/2 + 5);
+    ctx.moveTo(-L/2 - 5, 0); ctx.lineTo(L/2 + 5, 0);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // FRONT label
+    ctx.fillStyle = '#3b82f6';
+    ctx.font = `${Math.max(2, 3/zoom)}px sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.fillText('▲ FRONT', 0, -W/2 - 8/zoom);
+  }
+
+  function drawComponents(ctx, s) {
+    const comps = {
+      battery: { w: 55, h: 30, color: '#10b981', label: 'BAT' },
+      mcu: { w: 22.5, h: 18, color: '#8b5cf6', label: 'MCU' },
+      driver: { w: 18.5, h: 16, color: '#ef4444', label: 'DRV' }
+    };
+    
+    Object.entries(comps).forEach(([key, c]) => {
+      const comp = s.components[key];
+      if (!comp) return;
+      ctx.save();
+      ctx.translate(comp.x, comp.y);
+      ctx.rotate(comp.rot * Math.PI / 180);
+      
+      ctx.fillStyle = c.color + '22';
+      ctx.strokeStyle = c.color;
+      ctx.lineWidth = 0.5 / zoom;
+      ctx.fillRect(-c.w/2, -c.h/2, c.w, c.h);
+      ctx.strokeRect(-c.w/2, -c.h/2, c.w, c.h);
+      
+      ctx.fillStyle = c.color;
+      ctx.font = `${Math.max(2, 3/zoom)}px sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(c.label, 0, 0);
+      
+      ctx.restore();
+    });
+  }
+
+  function drawWheels(ctx, s) {
+    const { length: L, width: W } = s.chassis;
+    const { diameter: D, width: TW } = s.tire;
+    const clearance = s.wheels.clearance;
+    const wb = s.wheels.wheelbase / 2;
+    const axisOff = s.wheels.axisOffset || 0;
+    const axisY = (W / 2) * (axisOff / 100);
+    
+    const is4wd = s.wheels.drive === '4wd';
+    const is2wdPivot = s.wheels.drive === '2wd-pivot';
+    
+    let wheelPositions;
+    if (is4wd) {
+      wheelPositions = [
+        { x: -wb, y: -W/2 - TW/2 - 1 + axisY },
+        { x: wb, y: -W/2 - TW/2 - 1 + axisY },
+        { x: -wb, y: W/2 + TW/2 + 1 + axisY },
+        { x: wb, y: W/2 + TW/2 + 1 + axisY }
+      ];
+    } else if (is2wdPivot) {
+      wheelPositions = [
+        { x: -wb/2, y: -W/2 - TW/2 - 1 },
+        { x: wb/2, y: -W/2 - TW/2 - 1 },
+        { x: -wb/2, y: W/2 + TW/2 + 1 },
+        { x: wb/2, y: W/2 + TW/2 + 1 }
+      ];
+    } else {
+      wheelPositions = [
+        { x: -wb, y: W/2 + TW/2 + 1 },
+        { x: wb, y: W/2 + TW/2 + 1 }
+      ];
+    }
+
+    const inboard = s.wheels.position === 'inboard';
+    
+    wheelPositions.forEach(w => {
+      ctx.save();
+      ctx.translate(w.x, w.y);
+      
+      const banLength = D;
+      const banWidth = TW;
+      const rx = 2;
+      
+      ctx.fillStyle = 'rgba(30,30,30,0.9)';
+      ctx.strokeStyle = '#666';
+      ctx.lineWidth = 0.5 / zoom;
+      
+      ctx.beginPath();
+      ctx.moveTo(-banWidth/2 + rx, -banLength/2);
+      ctx.lineTo(banWidth/2 - rx, -banLength/2);
+      ctx.arcTo(banWidth/2, -banLength/2, banWidth/2, -banLength/2 + rx, rx);
+      ctx.lineTo(banWidth/2, banLength/2 - rx);
+      ctx.arcTo(banWidth/2, banLength/2, banWidth/2 - rx, banLength/2, rx);
+      ctx.lineTo(-banWidth/2 + rx, banLength/2);
+      ctx.arcTo(-banWidth/2, banLength/2, -banWidth/2, banLength/2 - rx, rx);
+      ctx.lineTo(-banWidth/2, -banLength/2 + rx);
+      ctx.arcTo(-banWidth/2, -banLength/2, -banWidth/2 + rx, -banLength/2, rx);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      
+      ctx.strokeStyle = 'rgba(100,100,100,0.5)';
+      ctx.lineWidth = 0.3 / zoom;
+      for (let i = -banLength/2 + 3; i < banLength/2; i += 4) {
+        ctx.beginPath();
+        ctx.moveTo(-banWidth/2 + 1, i);
+        ctx.lineTo(banWidth/2 - 1, i);
+        ctx.stroke();
+      }
+      
+      ctx.fillStyle = '#ef4444';
+      ctx.beginPath();
+      ctx.arc(0, 0, 1.5, 0, Math.PI*2);
+      ctx.fill();
+      
+      ctx.restore();
+
+      if (inboard) {
+        ctx.save();
+        ctx.globalCompositeOperation = 'destination-out';
+        ctx.fillStyle = 'rgba(0,0,0,1)';
+        const cutW = TW + clearance * 2;
+        const cutL = D + clearance * 2;
+        ctx.fillRect(w.x - cutW/2, w.y - cutL/2, cutW, cutL);
+        ctx.restore();
+        
+        ctx.strokeStyle = '#ef4444';
+        ctx.lineWidth = 0.5 / zoom;
+        ctx.setLineDash([2/zoom, 2/zoom]);
+        ctx.strokeRect(w.x - (TW + clearance*2)/2, w.y - (D + clearance*2)/2, TW + clearance*2, D + clearance*2);
+        ctx.setLineDash([]);
+      }
+    });
+  }
+
+  function drawConditionalModules(ctx, s) {
+    const category = s.project.category;
+    if (category === 'lf') drawSensors(ctx, s);
+    if (category === 'soccer') { drawCaster(ctx, s); drawBallScooped(ctx, s); }
+    if (category === 'sumo' || category === 'soccer') drawToF(ctx, s);
+  }
+
+  function drawSensors(ctx, s) {
+    const { width: W } = s.chassis;
+    const sensor = s.module.sensor;
+    if (!sensor) return;
+    
+    const headY = -W/2 - sensor.headL/2 - 5;
+    
+    ctx.save();
+    ctx.fillStyle = 'rgba(239,68,68,0.15)';
+    ctx.strokeStyle = '#ef4444';
+    ctx.lineWidth = 0.5 / zoom;
+    
+    if (sensor.shape === 'straight') {
+      ctx.fillRect(-sensor.headW/2, headY - sensor.headL/2, sensor.headW, sensor.headL);
+      ctx.strokeRect(-sensor.headW/2, headY - sensor.headL/2, sensor.headW, sensor.headL);
+      
+      ctx.fillStyle = '#ef4444';
+      const spacing = sensor.headW / (sensor.ch + 1);
+      for (let i = 0; i < sensor.ch; i++) {
+        const x = -sensor.headW/2 + spacing * (i + 1);
+        ctx.beginPath();
+        ctx.arc(x, headY, 1.2, 0, Math.PI*2);
+        ctx.fill();
+      }
+    }
+    ctx.restore();
+  }
+
+  function drawCaster(ctx, s) {
+    const c = s.module.caster;
+    if (!c) return;
+    const { width: W } = s.chassis;
+    const casterY = -W/2 + c.offY;
+    
+    ctx.save();
+    ctx.fillStyle = 'rgba(139,92,246,0.15)';
+    ctx.strokeStyle = '#8b5cf6';
+    ctx.lineWidth = 0.5 / zoom;
+    
+    ctx.beginPath();
+    ctx.arc(0, casterY, c.hole/2, 0, Math.PI*2);
+    ctx.fill();
+    ctx.stroke();
+    
+    ctx.restore();
+  }
+
+  function drawBallScooped(ctx, s) {
+    const b = s.module.ball;
+    if (!b) return;
+    const { width: W } = s.chassis;
+    const scoopY = W/2 - b.depth;
+    
+    ctx.save();
+    ctx.fillStyle = 'rgba(245,158,11,0.15)';
+    ctx.strokeStyle = '#f59e0b';
+    ctx.lineWidth = 0.5 / zoom;
+    
+    if (b.shape === 'half') {
+      ctx.beginPath();
+      ctx.arc(0, W/2, b.diam/2, Math.PI, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    } else {
+      ctx.fillRect(-b.width/2, scoopY, b.width, b.depth);
+      ctx.strokeRect(-b.width/2, scoopY, b.width, b.depth);
+    }
+    ctx.restore();
+  }
+
+  function drawToF(ctx, s) {
+    const t = s.module.tof;
+    if (!t || t.count === 0) return;
+    const { length: L, width: W } = s.chassis;
+    const tofY = -W/2 - 8;
+    
+    ctx.save();
+    ctx.fillStyle = 'rgba(6,182,212,0.2)';
+    ctx.strokeStyle = '#06b6d4';
+    ctx.lineWidth = 0.5 / zoom;
+    
+    const spacing = (L * 0.6) / (t.count + 1);
+    const startX = -(L * 0.3);
+    for (let i = 0; i < t.count; i++) {
+      const x = startX + spacing * (i + 1);
+      ctx.beginPath();
+      ctx.arc(x, tofY, 3, 0, Math.PI*2);
+      ctx.fill();
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function drawCoG(ctx, s) {
+    if (!s.cog.show) return;
+    
+    ctx.fillStyle = '#f59e0b';
+    ctx.beginPath();
+    ctx.arc(s.cog.current.x, s.cog.current.y, 2, 0, Math.PI*2);
+    ctx.fill();
+    
+    ctx.strokeStyle = '#f59e0b';
+    ctx.lineWidth = 0.5 / zoom;
+    ctx.setLineDash([1/zoom, 1/zoom]);
+    ctx.beginPath();
+    ctx.moveTo(s.cog.current.x - 4, s.cog.current.y);
+    ctx.lineTo(s.cog.current.x + 4, s.cog.current.y);
+    ctx.moveTo(s.cog.current.x, s.cog.current.y - 4);
+    ctx.lineTo(s.cog.current.x, s.cog.current.y + 4);
+    ctx.stroke();
+    
+    ctx.fillStyle = '#10b981';
+    ctx.beginPath();
+    ctx.arc(s.cog.target.x, s.cog.target.y, 2, 0, Math.PI*2);
+    ctx.fill();
+    ctx.setLineDash([]);
+  }
+
+  function drawOrthoViews(ctx, s, W, H) {
+    const { length: L, width: Wd, thickness: T } = s.chassis;
+    const D = s.tire.diameter;
+    const groundClearance = (D/2) - 5;
+    
+    const viewW = 80, viewH = 60;
+    const startX = W - viewW - 20, startY = 20, gap = 15;
+    
+    const views = [
+      { label: 'DEPAN', w: Wd, h: D + T + groundClearance, x: startX, y: startY },
+      { label: 'SAMPING', w: L, h: D + T + groundClearance, x: startX, y: startY + viewH + gap },
+      { label: 'BELAKANG', w: Wd, h: D + T + groundClearance, x: startX, y: startY + (viewH + gap) * 2 }
+    ];
+    
+    ctx.save();
+    views.forEach(v => {
+      const scale = Math.min(viewW / v.w, viewH / v.h) * 0.8;
+      const drawW = v.w * scale, drawH = v.h * scale;
+      const offsetX = v.x + (viewW - drawW) / 2, offsetY = v.y + (viewH - drawH) / 2;
+      
+      ctx.strokeStyle = '#3b82f6';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(offsetX, offsetY, drawW, drawH);
+      
+      ctx.fillStyle = '#3b82f6';
+      ctx.font = '10px sans-serif';
+      ctx.textAlign = 'left';
+      ctx.fillText(v.label, v.x, v.y - 4);
+      
+      ctx.fillStyle = '#9ca3af';
+      ctx.font = '9px monospace';
+      ctx.fillText(`${v.w.toFixed(1)} × ${v.h.toFixed(1)} mm`, v.x, v.y + viewH + 10);
+    });
+    ctx.restore();
+  }
+
+  // ============ INTERACTION ============
+  canvas.addEventListener('mousedown', (e) => { isDragging = true; dragStart = {x:e.clientX,y:e.clientY}; lastPan = {x:panX,y:panY}; });
+  canvas.addEventListener('mousemove', (e) => { if (!isDragging) return; panX = lastPan.x + (e.clientX - dragStart.x); panY = lastPan.y + (e.clientY - dragStart.y); render(); });
+  canvas.addEventListener('mouseup', () => isDragging = false);
+  canvas.addEventListener('mouseleave', () => isDragging = false);
+  canvas.addEventListener('wheel', (e) => { e.preventDefault(); zoom = Math.max(1, Math.min(20, zoom * (e.deltaY > 0 ? 0.9 : 1.1))); render(); }, { passive: false });
+  canvas.addEventListener('touchstart', (e) => { if (e.touches.length === 1) { const t = e.touches[0]; isDragging = true; dragStart = {x:t.clientX,y:t.clientY}; lastPan = {x:panX,y:panY}; } }, { passive: false });
+  canvas.addEventListener('touchmove', (e) => { if (e.touches.length === 1 && isDragging) { e.preventDefault(); const t = e.touches[0]; panX = lastPan.x + (t.clientX - dragStart.x); panY = lastPan.y + (t.clientY - dragStart.y); render(); } }, { passive: false });
+  canvas.addEventListener('touchend', () => isDragging = false);
+
+  // ============ SIDEBAR TOGGLE ============
+  const sidebar = document.getElementById('paramPanel');
+  const backdrop = document.getElementById('sidebarBackdrop');
+  const btnToggle = document.getElementById('btnToggleSidebar');
+  const btnClose = document.getElementById('btnCloseSidebar');
+
+  function openSidebar() { sidebar.classList.add('open'); backdrop.classList.add('show'); }
+  function closeSidebar() { sidebar.classList.remove('open'); backdrop.classList.remove('show'); }
+  function toggleSidebar() { sidebar.classList.contains('open') ? closeSidebar() : openSidebar(); }
+
+  if (btnToggle) btnToggle.addEventListener('click', toggleSidebar);
+  if (btnClose) btnClose.addEventListener('click', closeSidebar);
+  if (backdrop) backdrop.addEventListener('click', closeSidebar);
+
+  // ============ TAB NAVIGATION ============
+  document.querySelectorAll('.tab-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+      document.querySelectorAll('.tab-content').forEach(c => { c.classList.remove('active'); c.hidden = true; });
+      btn.classList.add('active');
+      const panel = document.getElementById('tab-' + btn.dataset.tab);
+      if (panel) { panel.classList.add('active'); panel.hidden = false; }
+    });
+  });
+
+  // ============ MODE TABS ============
+  document.querySelectorAll('.mode-tab').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.mode-tab').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      applyPreset(btn.dataset.mode);
+    });
+  });
+
+  function applyPreset(mode) {
+    const presets = {
+      sumo: { 'project.category': 'sumo', 'chassis.length': 100, 'chassis.width': 100, 'wheels.drive': '4wd' },
+      soccer4: { 'project.category': 'soccer', 'chassis.length': 150, 'chassis.width': 120, 'wheels.drive': '4wd' },
+      soccer2: { 'project.category': 'soccer', 'chassis.length': 140, 'chassis.width': 110, 'wheels.drive': '2wd-rear' },
+      lf: { 'project.category': 'lf', 'chassis.length': 180, 'chassis.width': 90, 'wheels.drive': '2wd-rear', 'chassis.shape': 'tbone' }
+    };
+    if (presets[mode]) {
+      batch(presets[mode]);
+      setTimeout(() => autoArrangeForCategory(get('project.category')), 100);
+    }
+  }
+
+  function autoArrangeForCategory(category) {
+    const L = get('chassis.length'), W = get('chassis.width');
+    let positions;
+    if (category === 'lf') {
+      positions = { 'components.battery.x': 0, 'components.battery.y': W/4, 'components.mcu.x': 0, 'components.mcu.y': 0, 'components.driver.x': -L/4, 'components.driver.y': W/4 };
+    } else if (category === 'soccer') {
+      positions = { 'components.battery.x': 0, 'components.battery.y': 0, 'components.mcu.x': 0, 'components.mcu.y': -W/4, 'components.driver.x': -L/4, 'components.driver.y': W/4 };
+    } else {
+      positions = { 'components.battery.x': 0, 'components.battery.y': 0, 'components.mcu.x': L/4, 'components.mcu.y': -W/4, 'components.driver.x': -L/4, 'components.driver.y': W/4 };
+    }
+    batch(positions);
+  }
+
+  // ============ FORM BINDING ============
+  const bindings = {
+    'length': 'chassis.length', 'width': 'chassis.width', 'thickness': 'chassis.thickness',
+    'radius': 'chassis.radius', 'frontRatio': 'chassis.frontRatio', 'chassisShape': 'chassis.shape',
+    'category': 'project.category',
+    'motorModel': 'motor.model', 'motorRPM': 'motor.rpm', 'motorVolt': 'motor.volt', 'gearRatio': 'motor.gearRatio',
+    'tirePreset': 'tire.preset', 'tireDia': 'tire.diameter', 'tireWidth': 'tire.width',
+    'batteryType': 'battery.type', 'batteryQty': 'battery.qty',
+    'mcuModel': 'mcu.model', 'driverModel': 'driver.model',
+    'driveType': 'wheels.drive', 'wheelPos': 'wheels.position', 'wheelClearance': 'wheels.clearance', 'wheelbase': 'wheels.wheelbase',
+    'sensorShape': 'module.sensor.shape', 'sensorCh': 'module.sensor.ch', 'sensorHeadW': 'module.sensor.headW', 'sensorHeadL': 'module.sensor.headL',
+    'compX': 'components.battery.x', 'compY': 'components.battery.y', 'compRot': 'components.battery.rot',
+    'showCoG': 'cog.show'
+  };
+
+  Object.entries(bindings).forEach(([id, path]) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    const ev = (el.type === 'checkbox') ? 'change' : 'input';
+    el.addEventListener(ev, (e) => {
+      let val = el.type === 'checkbox' ? e.target.checked : e.target.value;
+      if (el.type === 'number' || el.type === 'range') val = parseFloat(val);
+      set(path, val);
+    });
+  });
+
+  // ============ STATE → UI SYNC ============
+  on('change', ({ path, value }) => {
+    if (path === 'chassis.frontRatio') { const el = document.getElementById('frontRatioVal'); if (el) el.textContent = value + '%'; }
+    if (path === 'components.battery.rot') { const el = document.getElementById('compRotVal'); if (el) el.textContent = value + '°'; }
+    if (path === 'project.category') autoArrangeForCategory(value);
+    render();
+  });
+
+  // ============ TOOLBAR ============
+  document.getElementById('btnUndo').onclick = () => console.log('Undo');
+  document.getElementById('btnViews').onclick = () => { showViews = !showViews; render(); };
+  document.getElementById('btnGrid').onclick = () => { showGrid = !showGrid; render(); };
+  document.getElementById('btnZoomIn').onclick = () => { zoom = Math.min(20, zoom * 1.3); render(); };
+  document.getElementById('btnZoomOut').onclick = () => { zoom = Math.max(1, zoom / 1.3); render(); };
+  document.getElementById('btnCenter').onclick = () => { panX = 0; panY = 0; render(); };
+
+  // ============ KEYBOARD ============
+  document.addEventListener('keydown', (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key === 'z') { e.preventDefault(); console.log('Undo'); }
+    const comp = get('components.battery');
+    if (e.key === 'ArrowUp') set('components.battery.y', comp.y - 1);
+    if (e.key === 'ArrowDown') set('components.battery.y', comp.y + 1);
+    if (e.key === 'ArrowLeft') set('components.battery.x', comp.x - 1);
+    if (e.key === 'ArrowRight') set('components.battery.x', comp.x + 1);
+    if (e.key === 'r' || e.key === 'R') set('components.battery.rot', (comp.rot + 90) % 360);
+  });
+
+  // ============ MODALS ============
+  document.querySelectorAll('[data-close]').forEach(btn => { btn.addEventListener('click', () => btn.closest('.modal').hidden = true); });
+  document.getElementById('btnCheckDesign').onclick = () => document.getElementById('modalCheck').hidden = false;
+  document.getElementById('btnAutoFix').onclick = () => { batch({ 'chassis.length': Math.min(200, get('chassis.length')), 'chassis.width': Math.min(200, get('chassis.width')) }); };
+  document.getElementById('btnRecheck').onclick = () => console.log('Recheck');
+
+  // ============ CHIP SELECTOR ============
+  document.querySelectorAll('.chip').forEach(chip => {
+    chip.onclick = () => { document.querySelectorAll('.chip').forEach(c => c.classList.remove('active')); chip.classList.add('active'); };
+  });
+
+  // ============ D-PAD ============
+  document.querySelectorAll('.dpad button').forEach(btn => {
+    btn.onclick = () => {
+      const comp = get('components.battery');
+      const dir = btn.dataset.dir;
+      if (dir === 'up') set('components.battery.y', comp.y - 1);
+      if (dir === 'down') set('components.battery.y', comp.y + 1);
+      if (dir === 'left') set('components.battery.x', comp.x - 1);
+      if (dir === 'right') set('components.battery.x', comp.x + 1);
+    };
+  });
+
+  // ============ AUTO ARRANGE BUTTON ============
+  document.getElementById('btnAutoArrange').onclick = () => autoArrangeForCategory(get('project.category'));
+
+  // ============ EXPORT BUTTONS ============
+  document.getElementById('btnExportDXF').onclick = () => alert('Export DXF - implementasi lengkap di versi multi-file');
+  document.getElementById('btnExportSVG').onclick = () => alert('Export SVG - implementasi lengkap di versi multi-file');
+  document.getElementById('btnExportBOM').onclick = () => alert('Export BOM - implementasi lengkap di versi multi-file');
+
+  // ============ INIT ============
+  console.log('[RoboCAD] 2D Editor ready');
+  autoArrangeForCategory(state.project.category);
+  window.addEventListener('resize', resize);
+  resize();
+})();
+</script>
 </body>
 </html>
