@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>RoboCAD 3D Viewer — By DmarchX Robotic</title>
+<link rel="stylesheet" href="assets/css/core.min.css" />
+<link rel="stylesheet" href="assets/css/viewer.min.css" />
+</head>
+<body data-theme="dark">
+
+<header class="app-header">
+  <div class="brand">
+    <span class="logo">3D</span>
+    <div><h1>RoboCAD</h1><small>By DmarchX Robotic</small></div>
+  </div>
+  <div class="header-actions">
+    <button id="btnCapture" class="btn-icon" title="Capture HD">📸</button>
+    <button id="btnCheck3D" class="btn-icon" title="Cek 3D">🎛️</button>
+    <button id="btnSync2D" class="btn-icon" title="Sync 2D">🔄</button>
+    <a class="btn-icon" href="https://wa.me/628551291055" target="_blank">💬</a>
+  </div>
+</header>
+
+<main class="viewer-main">
+
+  <!-- ===== LEFT: Component List ===== -->
+  <aside class="sidebar sidebar-left">
+    <div class="tab-nav">
+      <button class="tab-btn active" data-tab="calibrate">🎛️ Kalibrasi</button>
+      <button class="tab-btn" data-tab="display">👁️ Tampilan</button>
+      <button class="tab-btn" data-tab="github">🚀 GitHub</button>
+    </div>
+
+    <!-- TAB: CALIBRATE -->
+    <section class="tab-content active" id="tab-calibrate">
+      <div class="info-box small">
+        <b>Kotak Cyan</b> = Batas CAD 2D (mm)<br/>
+        <b>Panah Merah (+X)</b> = Poros Keluar<br/>
+        <b>Panah Biru (+Z)</b> = Arah Depan
+      </div>
+
+      <details class="accordion" open>
+        <summary>1. Pilih Komponen & File 3D</summary>
+        <div class="accordion-body">
+          <label>Komponen
+            <select id="comp3DList">
+              <optgroup label="⚙️ Gearbox">
+                <option value="fl">Gearbox Depan-Kiri (FL)</option>
+                <option value="fr">Gearbox Depan-Kanan (FR)</option>
+                <option value="bl">Gearbox Belakang-Kiri (BL)</option>
+                <option value="br">Gearbox Belakang-Kanan (BR)</option>
+              </optgroup>
+              <optgroup label="⚙️ Motor">
+                <option value="n20">Motor N20 Micro Metal</option>
+                <option value="ga12">Motor GA12-N20 Encoder</option>
+                <option value="jga25">Motor JGA25-370</option>
+                <option value="jgb37">Motor JGB37-520</option>
+                <option value="tt-straight">TT Kuning Lurus</option>
+                <option value="tt-90">TT Kuning Siku 90°</option>
+                <option value="tt-vert">TT Kuning Vertikal</option>
+              </optgroup>
+              <optgroup label="🧠 MCU">
+                <option value="esp32c3">ESP32-C3 SuperMini</option>
+                <option value="esp32dev">ESP32 DevKit V1</option>
+                <option value="nano">Arduino Nano</option>
+                <option value="wemos">WeMos D1 Mini</option>
+                <option value="esp01">ESP-01 / ESP-01S</option>
+                <option value="esp32s3">ESP32-S3 DevKitC-1</option>
+                <option value="blackpill">STM32 BlackPill</option>
+                <option value="pico">Raspberry Pi Pico</option>
+                <option value="uno">Arduino Uno R3</option>
+              </optgroup>
+              <optgroup label="🔌 Driver">
+                <option value="drv8833">Driver DRV8833</option>
+                <option value="tb6612">Driver TB6612FNG</option>
+                <option value="mx1508">Driver MX1508</option>
+                <option value="l298n">Driver L298N</option>
+                <option value="bts7960">Driver BTS7960</option>
+              </optgroup>
+              <optgroup label="⚡ Regulator">
+                <option value="mt3608">Regulator MT3608</option>
+                <option value="xl6009">Regulator XL6009</option>
+                <option value="lm2596">Regulator LM2596</option>
+                <option value="mini360">Regulator Mini-360</option>
+              </optgroup>
+              <optgroup label="🔋 Baterai">
+                <option value="18650-1s">Li-Ion 18650 1S</option>
+                <option value="18650-2s">Li-Ion 18650 2S</option>
+                <option value="18650-3s">Li-Ion 18650 3S</option>
+                <option value="lipo-1s">LiPo 1S Pack</option>
+                <option value="lipo-2s">LiPo 2S Pack</option>
+                <option value="lipo-3s">LiPo 3S Pack</option>
+              </optgroup>
+              <optgroup label="📡 Sensor & Lain">
+                <option value="ir-array">IR Sensor Array (Prosedural)</option>
+                <option value="ballcaster">Ball Caster Assembly (Ø16×14)</option>
+              </optgroup>
+            </select>
+          </label>
+          <label>Upload .GLB / .GLTF / .STP Lokal
+            <input type="file" id="fileGLB" accept=".glb,.gltf,.stp" />
+          </label>
+          <small id="customStatus">⚪ Belum ada custom 3D</small>
+          <button id="btnDeleteCustom" class="btn-danger">🗑️ Hapus Custom 3D</button>
+          <div class="info-box small">
+            ℹ️ <b>Render Internal Otomatis:</b> Array sensor garis dirender prosedural dari desain 2D (5/8/12/14/16 ch, lurus/lengkung).
+          </div>
+        </div>
+      </details>
+
+      <details class="accordion">
+        <summary>2. Orientasi Rotasi & Skala</summary>
+        <div class="accordion-body">
+          <div class="row-3">
+            <label>Rot X<input type="number" id="rotX" value="0" step="15" /></label>
+            <label>Rot Y<input type="number" id="rotY" value="0" step="15" /></label>
+            <label>Rot Z<input type="number" id="rotZ" value="0" step="15" /></label>
+          </div>
+          <button class="btn-secondary btn-sm" data-rot="90,0,0">+90° X</button>
+          <button class="btn-secondary btn-sm" data-rot="0,90,0">+90° Y</button>
+          <button class="btn-secondary btn-sm" data-rot="0,0,90">+90° Z</button>
+          <div class="row-3">
+            <label>Scale X<input type="number" id="scaleX" value="1" step="0.1" /></label>
+            <label>Scale Y<input type="number" id="scaleY" value="1" step="0.1" /></label>
+            <label>Scale Z<input type="number" id="scaleZ" value="1" step="0.1" /></label>
+          </div>
+          <div class="row-3">
+            <label>Offset X<input type="number" id="offX" value="0" step="0.5" /></label>
+            <label>Offset Y<input type="number" id="offY" value="0" step="0.5" /></label>
+            <label>Offset Z<input type="number" id="offZ" value="0" step="0.5" /></label>
+          </div>
+          <button id="btnResetTransform" class="btn-secondary">↺ Reset</button>
+          <button id="btnApply3D" class="btn-primary">✓ Terapkan ke Robot 3D</button>
+        </div>
+      </details>
+
+      <details class="accordion">
+        <summary>3. Import/Export JSON Kalibrasi</summary>
+        <div class="accordion-body">
+          <button id="btnExportJSON" class="btn-secondary">💾 Export JSON</button>
+          <button id="btnImportJSON" class="btn-secondary">📂 Import JSON</button>
+        </div>
+      </details>
+    </section>
+
+    <!-- TAB: DISPLAY -->
+    <section class="tab-content" id="tab-display" hidden>
+      <details class="accordion" open>
+        <summary>Komponen & Efek 3D</summary>
+        <div class="accordion-body">
+          <label class="toggle-row"><input type="checkbox" id="showMotors" checked /> 🔋 Modul & Dinamo</label>
+          <label class="toggle-row"><input type="checkbox" id="showWheels" checked /> 🛞 Roda & Ban</label>
+          <label class="toggle-row"><input type="checkbox" id="showOutline" checked /> 🔲 Outline Tegas</label>
+          <label class="toggle-row"><input type="checkbox" id="showGrid" checked /> 🌐 Lantai Grid</label>
+          <label class="toggle-row"><input type="checkbox" id="showExploded" /> 💥 Exploded View</label>
+          <label class="toggle-row"><input type="checkbox" id="showAutoRotate" /> 🔄 Auto-Rotate</label>
+        </div>
+      </details>
+
+      <details class="accordion">
+        <summary>Material Sasis</summary>
+        <div class="accordion-body">
+          <label>
+            <select id="material3D">
+              <option value="acrylic" selected>💎 Akrilik Bening</option>
+              <option value="carbon">🖤 Carbon / G10</option>
+              <option value="alu">⚙️ Aluminium</option>
+              <option value="fr4">🟩 FR4 PCB</option>
+            </select>
+          </label>
+        </div>
+      </details>
+
+      <details class="accordion">
+        <summary>Tema Latar Belakang</summary>
+        <div class="accordion-body">
+          <label>
+            <select id="bgTheme">
+              <option value="dark" selected>🌑 Gelap (Default)</option>
+              <option value="light">☀️ Terang (Studio)</option>
+              <option value="blueprint">📐 Blueprint CAD</option>
+            </select>
+          </label>
+          <label>Palet Cepat
+            <input type="color" id="customBg" value="#0a0e1a" />
+          </label>
+        </div>
+      </details>
+    </section>
+
+    <!-- TAB: GITHUB -->
+    <section class="tab-content" id="tab-github" hidden>
+      <div class="warning-box" role="alert">
+        <b>⚠️ Peringatan Keamanan</b>
+        <p>Token GitHub (PAT) akan disimpan di <code>localStorage</code> browser Anda. 
+        Gunakan token dengan scope <b>minimal</b> (hanya <code>contents:write</code> pada repo spesifik).
+        Jangan gunakan token di perangkat publik.</p>
+        <a href="https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/creating-a-personal-access-token" target="_blank">Pelajari lebih lanjut →</a>
+      </div>
+
+      <details class="accordion" open>
+        <summary>🚀 Direct Push ke GitHub Repo</summary>
+        <div class="accordion-body">
+          <label>GitHub API
+            <input type="text" id="ghApi" value="https://api.github.com" />
+          </label>
+          <label>Repository (owner/repo)
+            <input type="text" id="ghRepo" placeholder="username/repo" />
+          </label>
+          <label>Branch
+            <input type="text" id="ghBranch" value="main" />
+          </label>
+          <label>GitHub Token (PAT)
+            <div class="input-with-toggle">
+              <input type="password" id="ghToken" placeholder="ghp_xxxxxxxxxxxx" />
+              <button id="btnToggleToken" class="btn-icon" title="Show/Hide">👁️</button>
+            </div>
+            <small id="tokenStatus" class="token-status">⚪ Belum disimpan</small>
+          </label>
+          <label>Target file di repo
+            <input type="text" id="ghTarget" value="assets/n20.glb" />
+          </label>
+          <div class="info-box small">
+            Otomatis commit & deploy GitHub Pages dari folder <code>./assets/</code>
+          </div>
+          <button id="btnPushGLB" class="btn-primary">🚀 Push GLB ke GitHub</button>
+          <button id="btnDownloadGLB" class="btn-secondary">📥 Download .GLB</button>
+        </div>
+      </details>
+    </section>
+  </aside>
+
+  <!-- ===== CENTER: 3D Canvas ===== -->
+  <section class="viewer-canvas-area">
+    <div id="loadingOverlay" class="loading-overlay">
+      <div class="spinner"></div>
+      <p>Memuat Desain...</p>
+    </div>
+
+    <div id="viewer3DContainer"></div>
+
+    <!-- Camera Presets -->
+    <div class="camera-presets">
+      <button data-cam="iso">ISO</button>
+      <button data-cam="top">TOP</button>
+      <button data-cam="front">FRT</button>
+      <button data-cam="side">SIDE</button>
+      <button id="btnZoomIn3D">➕</button>
+      <button id="btnZoomOut3D">➖</button>
+      <button id="btnResetCam">⌖</button>
+    </div>
+
+    <footer class="status-bar">
+      <span>🖱️ Drag Kiri: Putar • Drag Kanan: Geser • Scroll: Zoom</span>
+      <span id="fpsCounter">FPS: 60</span>
+    </footer>
+  </section>
+</main>
+
+<!-- ============ MODAL CAPTURE ============ -->
+<div id="modalCapture" class="modal" hidden>
+  <div class="modal-content">
+    <h3>🎥 Ambil Gambar HD</h3>
+    <label>Resolusi
+      <select id="captureRes">
+        <option value="1920x1080">HD • 1920 × 1080 px</option>
+        <option value="1:1">Bebas 1:1</option>
+        <option value="16:9">16:9</option>
+        <option value="4:3">4:3</option>
+      </select>
+    </label>
+    <label><input type="checkbox" id="captureTransparent" /> Background Transparan</label>
+    <div class="modal-actions">
+      <button id="btnDoCapture" class="btn-primary">📸 Ambil Gambar HD</button>
+      <button class="btn-ghost" data-close>Batal</button>
+    </div>
+  </div>
+</div>
+
+<!-- ============ SCRIPTS ============ -->
+<script src="https://cdn.babylonjs.com/babylon.js"></script>
+<script src="https://cdn.babylonjs.com/loaders/babylonjs.loaders.min.js"></script>
+<script src="assets/js/state.js"></script>
+<script src="assets/js/viewer3d.js"></script>
+</body>
+</html>
