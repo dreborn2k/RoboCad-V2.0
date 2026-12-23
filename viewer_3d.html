@@ -51,15 +51,18 @@
         <div class="dropdown-panel" id="menuLayers" style="min-width:255px;">
           <div class="drop-sec-title">Visibilitas Komponen 3D</div>
           <div class="layer-toggle-grid">
-            <button type="button" class="layer-chip on" id="chkChassis" onclick="toggleLayer3D('chassis',this)">📐 Plat Sasis</button>
-            <button type="button" class="layer-chip on" id="chkWalls" onclick="toggleLayer3D('walls',this)">🧱 Vertical Wall</button>
-            <button type="button" class="layer-chip on" id="chkWheels" onclick="toggleLayer3D('wheels',this)">🛞 Roda &amp; Ban</button>
-            <button type="button" class="layer-chip on" id="chkMotors" onclick="toggleLayer3D('motors',this)">⚙️ Dinamo</button>
-            <button type="button" class="layer-chip on" id="chkElec" onclick="toggleLayer3D('elec',this)">🔋 Elektronik</button>
-            <button type="button" class="layer-chip on" id="chkHardware" onclick="toggleLayer3D('hardware',this)">🔩 Baut &amp; Spacer</button>
-            <button type="button" class="layer-chip on" id="chkWire" onclick="toggleLayer3D('wire',this)">✏️ Garis Tepi</button>
-            <button type="button" class="layer-chip on" id="chkGrid" onclick="toggleLayer3D('grid',this)">▦ Grid Lantai</button>
+            <button type="button" class="layer-chip on" id="chkChassis" title="Plat Sasis" aria-label="Plat Sasis" onclick="toggleLayer3D('chassis',this)">📐<span class="chip-t">Plat Sasis</span></button>
+            <button type="button" class="layer-chip on" id="chkWalls" title="Vertical Wall" aria-label="Vertical Wall" onclick="toggleLayer3D('walls',this)">🧱<span class="chip-t">Vertical Wall</span></button>
+            <button type="button" class="layer-chip on" id="chkWheels" title="Roda & Ban" aria-label="Roda & Ban" onclick="toggleLayer3D('wheels',this)">🛞<span class="chip-t">Roda &amp; Ban</span></button>
+            <button type="button" class="layer-chip on" id="chkMotors" title="Dinamo" aria-label="Dinamo" onclick="toggleLayer3D('motors',this)">⚙️<span class="chip-t">Dinamo</span></button>
+            <button type="button" class="layer-chip on" id="chkElec" title="Elektronik" aria-label="Elektronik" onclick="toggleLayer3D('elec',this)">🔋<span class="chip-t">Elektronik</span></button>
+            <button type="button" class="layer-chip on" id="chkHardware" title="Baut & Spacer" aria-label="Baut & Spacer" onclick="toggleLayer3D('hardware',this)">🔩<span class="chip-t">Baut &amp; Spacer</span></button>
+            <button type="button" class="layer-chip on" id="chkWire" title="Garis Tepi" aria-label="Garis Tepi" onclick="toggleLayer3D('wire',this)">✏️<span class="chip-t">Garis Tepi</span></button>
+            <button type="button" class="layer-chip on" id="chkGrid" title="Grid Lantai" aria-label="Grid Lantai" onclick="toggleLayer3D('grid',this)">▦<span class="chip-t">Grid Lantai</span></button>
           </div>
+          <div class="drop-sep"></div>
+          <div class="drop-sec-title">Layer Detail Komponen <span class="lt-acts"><button type="button" onclick="layerAll(true)">Semua ON</button><button type="button" onclick="layerAll(false)">Semua OFF</button></span></div>
+          <div id="layerTree" class="layer-tree"></div>
           <div class="drop-sep"></div>
           <div class="drop-sec-title">Exploded View: <span id="explodeValLbl">0 mm</span></div>
           <input type="range" id="explodeSlider" min="0" max="60" value="0" step="1" oninput="setExplodeDistance(this.value)">
