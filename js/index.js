@@ -54,6 +54,7 @@ wallGridStep = 5,
 wallSnapChassis = true,
 wallSnappedActive = false,
 wallSnapSegment = null;
+let customChassisPoly = null, chDrawActive = false, chSelPt = -1, chSnapNote = "";
 
 function hexToRgba(hex, alpha = 0.28) {
   const clean = (hex || "#10b981").replace("#", "").trim();
@@ -309,7 +310,7 @@ function getCompDimensions(key) {
 }
 
 const INPUT_IDS = [
-  "robotRole","chassisShape","chassisLength","chassisWidth","chassisThickness","cornerRadius","frontTaperRatio",
+  "robotRole","chassisShape","chassisLength","chassisWidth","chassisThickness","cornerRadius","frontTaperRatio","customApplyRadius",
   "stackedChassis","spacerHeight","spacerHoleDia","spacerPosMode","spacerInsetX","spacerInsetY",
   "sp1X","sp1Y","sp2X","sp2Y","sp3X","sp3Y","sp4X","sp4Y","engraveFrontMark","assyMarks","weightPattern","weightRows",
   "weightCols","zipTieSlots","wallAlign","wallThickness","wallClearance","wallHeight","wallJointType","wallCornerJoint","wallMaterial","wallColor","driveType","axleOffsetPct","wheelbase4wd","independentWheelPos","frontAxleY","rearAxleY","frontWheelOffsetX","rearWheelOffsetX","wheelMountPos","endmillDia","wheelClearance",
@@ -339,7 +340,7 @@ function intersectLines2D(pA, dA, pB, dB) {
    coakan gearbox TT Vertikal yang berdiri sendiri, dan (untuk dinding yang menumpu Deck 2) kontur Deck 2. Di-cache per geometri. */
 let wallTabPlateCache = { ver: -1, key: "" };
 function getWallTabPlates() {
-  const key = geomVersion + "|" + (state ? state.endmillDia + "|" + state.stackedChassis + "|" + state.shape : "");
+  const key = geomVersion + "|" + (state ? state.endmillDia + "|" + state.stackedChassis + "|" + state.shape : "");   // geomVersion naik tiap computeGeometry (termasuk perubahan sasis gambar)
   if (wallTabPlateCache.ver === geomVersion && wallTabPlateCache.key === key) return wallTabPlateCache;
   const c = { ver: geomVersion, key, lower: null, upper: null, pockets: [] };
   try {
@@ -714,6 +715,7 @@ function serializeDesign(name) {
     verticalWalls:JSON.parse(JSON.stringify(verticalWalls)),
     cadPolygons,
     importedChassisPolygon: importedChassisPolygon ? importedChassisPolygon.map(p => ({x:p.x,y:p.y})) : null,
+    customChassisPoly: customChassisPoly ? customChassisPoly.map(p => ({x:p.x,y:p.y})) : null,
     dxfFreshStart: Boolean(dxfFreshStart)
   };
 }
@@ -738,6 +740,11 @@ function loadDesignPayload(payload, toastMessage = null, recordUndo = true) {
   importedChassisPolygon = Array.isArray(payload.importedChassisPolygon) && payload.importedChassisPolygon.length >= 3
     ? payload.importedChassisPolygon.map(p => ({x:Number(p.x),y:Number(p.y)})).filter(p => Number.isFinite(p.x) && Number.isFinite(p.y))
     : null;
+  customChassisPoly = Array.isArray(payload.customChassisPoly) && payload.customChassisPoly.length >= 3
+    ? payload.customChassisPoly.map(p => ({x:Number(p.x),y:Number(p.y)})).filter(p => Number.isFinite(p.x) && Number.isFinite(p.y))
+    : null;
+  if (customChassisPoly && customChassisPoly.length < 3) customChassisPoly = null;
+  chDrawActive = false; chSelPt = -1;
   verticalWalls = Array.isArray(payload.verticalWalls) ? payload.verticalWalls.filter(w => w && Array.isArray(w.points) && w.points.length >= 2).map(w => ({...w, align: w.align || "center", color: w.color || "#10b981", points:w.points.map(pt=>({x:Number(pt.x),y:Number(pt.y)})).filter(pt=>Number.isFinite(pt.x)&&Number.isFinite(pt.y)), visible:w.visible !== false})).map(normalizeWallAlign) : [];
   selectedWallId = verticalWalls.length ? verticalWalls[0].id : null;
   wallDrawActive = false; wallJoyPanMode = false; wallDraftPoints = [];
@@ -929,7 +936,7 @@ const PRESETS = {
 function applyPreset(key) {
   const p = PRESETS[key];
   if (!p) return;
-  dxfFreshStart = false; importedChassisPolygon = null; currentProjectName = p.name;
+  dxfFreshStart = false; importedChassisPolygon = null; customChassisPoly = null; chDrawActive = false; currentProjectName = p.name;
   if ($("wcEnable")) $("wcEnable").checked = false;   // preset tidak memakai wheel caster 2WD
   if ($("wcBallDia")) $("wcBallDia").value = "0"; if ($("lfCasterBallDia")) $("lfCasterBallDia").value = "0";
   Object.keys(p.v).forEach(id => { const el = $(id); if (el) el.value = p.v[id]; });
@@ -950,6 +957,16 @@ function onRoleSelect() {
 
 function onShapeSelect() {
   dxfFreshStart = false;
+  if ($("chassisShape").value === "custom") {
+    if (!chPolyValid(customChassisPoly)) {
+      // salin bentuk sebelumnya (state lama) menjadi titik yang bisa diedit
+      try { const cur = state && state.shape !== "custom" ? getChassisPolygon(false) : null; if (cur && cur.length >= 3) { pushUndoSnapshot(); customChassisPoly = chCleanPoly(cur); showToast("✏️ Bentuk sebelumnya disalin jadi titik yang bisa diedit. Seret titik, atau tekan Gambar Sasis untuk menggambar ulang."); } } catch (e) {}
+    }
+    if (chPolyValid(customChassisPoly)) { chSyncSizeInputs(); const bb = chPolyBBox(customChassisPoly), cx = (bb.x0 + bb.x1) / 2, cy = (bb.y0 + bb.y1) / 2; if (Math.abs(cx) > 0.01 || Math.abs(cy) > 0.01) chRecenter(); }
+    onParamChange(); fitView(true);
+    if (!chPolyValid(customChassisPoly)) startChassisDraw();
+    return;
+  }
   if ($("chassisShape").value === "lf_tbone") {
     const d = {robotRole:"line_follower",chassisLength:148,chassisWidth:108,lfDeckLength:68,sensorOverhang:62,lfHeadDepth:18};
     Object.keys(d).forEach(k => $(k).value = d[k]);
@@ -980,7 +997,7 @@ function applyRecommendedTire() {
   onParamChange(); showToast(`✨ Ukuran ban diatur ke Ø${geom.recTireDia} × ${geom.recTireWidth} mm!`);
 }
 function onElecSpecChange() { dxfFreshStart = false; readInputs(); computeGeometry(); autoArrangeElectronics(false); renderCAD(); autoSaveLastState(); }
-function onParamChange() { dxfFreshStart = false; pushUndoSnapshot(); $("presetSelect").value = "custom"; readInputs(); computeGeometry(); renderCAD(); autoSaveLastState(); }
+function onParamChange() { dxfFreshStart = false; chScaleIfSizeEdited(); pushUndoSnapshot(); $("presetSelect").value = "custom"; readInputs(); computeGeometry(); renderCAD(); autoSaveLastState(); }
 
 function selectComp(key, updateUI = true) {
   if ((key === "reg" && state.regPreset === "none") || (key === "driver2" && (state.driverCount || 1) < 2)) return;
@@ -1128,6 +1145,7 @@ function syncConditionalUI() {
   }
   $("roleSumoBox").style.display = role === "sumo" ? "flex" : "none";
   $("taperRow").style.display = shape === "tapered" ? "flex" : "none";
+  if ($("customShapeBox")) { $("customShapeBox").style.display = shape === "custom" ? "flex" : "none"; chRefreshPointUI(); }
   $("taperVal").textContent = Math.round(state.frontTaperRatio * 100) + "%";
   $("clearanceRow").style.display = wheelMountPos === "inboard" ? "flex" : "none";
   $("clearanceVal").textContent = state.wheelClearance.toFixed(1) + " mm";
@@ -1392,6 +1410,13 @@ function getChassisPolygon(ignoreDogbone = false) {
   if (shape === "lf_tbone") {
     const pts = lfBasePolygon(getLfMetrics(), hw);
     return lfRoundCorners(applyWheelWellsToPolygon(pts, ignoreDogbone), lfCornerPoints(pts), cornerRadius);   // Radius Sudut: semua sudut luar T-Bone
+  }
+
+  if (shape === "custom" && chPolyValid(customChassisPoly)) {
+    let cp = customChassisPoly.map(p => ({ x: p.x, y: p.y }));
+    const rr = $("customApplyRadius") && $("customApplyRadius").checked ? cornerRadius : 0;
+    if (rr > 0.5) cp = chFilletPoly(cp, rr);
+    return applyWheelWellsToPolygon(cp, ignoreDogbone);
   }
 
   if (shape === "oval") {
@@ -2438,7 +2463,9 @@ function drawVerticalWalls2D() {
     ctx.restore();
   });
 
-  if (wallDrawActive) {
+  drawCustomChassisOverlay();
+
+  if (wallDrawActive && !chDrawActive) {
     const wallHex = $("wallColor")?.value || "#10b981";
     const thick = parseFloat($("wallThickness")?.value) || 3;
     const clear = parseFloat($("wallClearance")?.value) || 0.2;
@@ -3304,6 +3331,14 @@ function setWallCursorFromTap(wPos) {
   let nx = +rawX.toFixed(2), ny = +rawY.toFixed(2);
   wallSnappedActive = false; wallSnapSegment = null;
 
+  if (chDrawActive) {
+    if (wallSnapChassis) { const sn = chSnapDraft({ x: nx, y: ny }, Math.max(1.5, 8 / Math.max(0.6, view.zoom))); nx = sn.x; ny = sn.y; wallSnappedActive = sn.hit; }
+    if ($("wallSnapBtn")) $("wallSnapBtn").classList.toggle("snapped", wallSnappedActive);
+    if (Math.hypot(nx - wallCursor.x, ny - wallCursor.y) <= 1.2) { confirmWallPoint(); return; }
+    wallCursor = { x: nx, y: ny }; updateWallJoyUI(); renderCAD();
+    return;
+  }
+
   if (wallSnapChassis) {
     const tapSnapRad = Math.max(5.5, 10 / Math.max(0.6, view.zoom));
     const hit = findNearestChassisSnap({ x: wPos.x, y: wPos.y }, tapSnapRad);
@@ -3370,6 +3405,12 @@ function moveWallCursor(dx, dy) {
   if (wallJoyPanMode) { view.panX -= dx * 24; view.panY += dy * 24; renderCAD(); return; }
   const rawX = +(wallCursor.x + dx * wallGridStep).toFixed(2), rawY = +(wallCursor.y + dy * wallGridStep).toFixed(2);
   let nx = rawX, ny = rawY; wallSnappedActive = false; wallSnapSegment = null;
+  if (chDrawActive) {
+    if (wallSnapChassis) { const sn = chSnapDraft({ x: rawX, y: rawY }, Math.max(1.2, wallGridStep * 0.6)); nx = sn.x; ny = sn.y; wallSnappedActive = sn.hit; }
+    $("wallSnapBtn").classList.toggle("snapped", wallSnappedActive);
+    wallCursor = { x: nx, y: ny }; updateWallJoyUI(); renderCAD();
+    return;
+  }
   if (wallSnapChassis) {
     const hit = findNearestChassisSnap({ x: rawX, y: rawY }, Math.max(3.5, wallGridStep * 0.9));
     if (hit) { nx = hit.point.x; ny = hit.point.y; wallSnappedActive = true; wallSnapSegment = hit.segment; }
@@ -3379,6 +3420,7 @@ function moveWallCursor(dx, dy) {
   updateWallJoyUI(); renderCAD();
 }
 function confirmWallPoint() {
+  if (chDrawActive) return chConfirmPoint();
   const last = wallDraftPoints[wallDraftPoints.length - 1];
   if (last && Math.hypot(last.x - wallCursor.x, last.y - wallCursor.y) < 0.2) {
     showToast("⚠️ Titik sama dengan titik sebelumnya.");
@@ -3393,6 +3435,7 @@ function confirmWallPoint() {
   showToast(`✓ Titik #${wallDraftPoints.length} dikunci (${wallCursor.x}, ${wallCursor.y})`);
 }
 function undoWallPoint() {
+  if (chDrawActive) return chUndoPoint();
   wallDraftPoints.pop();
   wallDraftAligns.length = Math.max(0, wallDraftPoints.length - 1);
   const canBuild = wallDraftPoints.length >= 2;
@@ -3401,6 +3444,7 @@ function undoWallPoint() {
   updateWallJoyUI(); renderCAD();
 }
 function finishWallDraw() {
+  if (chDrawActive) return chFinishDraw();
   if (wallDraftPoints.length < 2) return;
   pushUndoSnapshot();
   const id = "wall_" + Date.now();
@@ -3426,6 +3470,7 @@ function finishWallDraw() {
   showToast(`🧱 ${name} berhasil dibuat!`);
 }
 function cancelWallDraw() {
+  if (chDrawActive) { chDrawActive = false; chSnapNote = ""; if ($("wallJoyBuildBtn")) $("wallJoyBuildBtn").textContent = "✓ Build"; chRefreshPointUI(); }
   wallDrawActive = false; wallJoyPanMode = false; wallDraftPoints = []; wallDraftAligns = []; wallSnappedActive = false; wallSnapSegment = null;
   canvas.classList.remove("wall-tap-mode");
   $("wallJoyPad").classList.remove("visible");
@@ -3433,6 +3478,11 @@ function cancelWallDraw() {
   renderCAD();
 }
 function updateWallJoyUI() {
+  if (chDrawActive) {
+    $("wallJoyTitle").textContent = `✏️ Titik sasis #${wallDraftPoints.length + 1}${wallSnappedActive ? " (SNAP)" : ""}`;
+    $("wallJoyCoord").textContent = `X:${wallCursor.x.toFixed(1)} Y:${wallCursor.y.toFixed(1)}`;
+    return;
+  }
   $("wallJoyTitle").textContent = wallSnappedActive ? `🧲 Titik #${wallDraftPoints.length + 1} (SNAP)` : `🎯 Titik #${wallDraftPoints.length + 1}`;
   $("wallJoyCoord").textContent = `X:${wallCursor.x.toFixed(1)} Y:${wallCursor.y.toFixed(1)}`;
 }
@@ -3614,6 +3664,8 @@ canvas.addEventListener("pointerdown", e => {
   const wPos = screenToWorld(sx, sy);
   view.lastX = sx; view.lastY = sy;
 
+  if (chPointerDown(wPos)) { view.mode = "drag_chpt"; return; }
+
   if (verticalWalls.length > 0) {
     const hitWall = findClickedWall(wPos, 5.5 / Math.max(0.7, view.zoom * 0.5));
     if (hitWall) {
@@ -3671,6 +3723,7 @@ canvas.addEventListener("pointermove", e => {
   }
   const wPos = screenToWorld(sx, sy);
   if ($("cursorBadge")) $("cursorBadge").innerHTML = `X: <b>${wPos.x.toFixed(1)}</b> Y: <b>${wPos.y.toFixed(1)}</b> mm`;
+  if (view.mode === "drag_chpt") { chPointerMove(wPos, e.altKey); return; }
   if (view.mode === "drag_comp" && view.dragTarget) {
     let nx = Math.round(wPos.x - view.dragOffsetX), ny = Math.round(wPos.y - view.dragOffsetY);
     compSnapGuides = [];
@@ -3704,12 +3757,269 @@ function handlePointerEnd(e) {
     view.mode = "pan"; view.lastX = rem.x; view.lastY = rem.y; view.pinchDist = 0; pinchMidLast = null;
     return;
   }
+  if (view.mode === "drag_chpt") { chPointerUp(); view.mode = "none"; return; }
   if (view.mode === "drag_comp") { compSnapGuides = []; autoSaveLastState(); }
   view.mode = "none"; view.dragTarget = null; view.pinchDist = 0; pinchMidLast = null;
 }
 canvas.addEventListener("pointerup", handlePointerEnd);
 canvas.addEventListener("pointercancel", handlePointerEnd);
 canvas.addEventListener("wheel", e => { e.preventDefault(); if (!wallDrawActive) stepZoom(e.deltaY > 0 ? 0.9 : 1.11); }, { passive: false });
+
+/* ============================================================================
+   GAMBAR SASIS BEBAS (CUSTOM OUTLINE)
+   Kontur sasis digambar sendiri titik demi titik (D-Pad / ketuk kanvas, sama seperti Gambar Dinding),
+   lalu titiknya bisa diseret, disisipi, dihapus, atau diketik koordinatnya. Bentuk standar tidak berubah.
+   customChassisPoly = titik kontur (mm), selalu berpusat di bounding box = (0,0), urutan CCW.
+   ============================================================================ */
+function chPolyValid(p) { return Array.isArray(p) && p.length >= 3 && p.every(q => q && Number.isFinite(q.x) && Number.isFinite(q.y)); }
+function chPolyBBox(p) {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  p.forEach(q => { x0 = Math.min(x0, q.x); x1 = Math.max(x1, q.x); y0 = Math.min(y0, q.y); y1 = Math.max(y1, q.y); });
+  return { x0, y0, x1, y1 };
+}
+function chPolyArea(p) { let a = 0; for (let i = 0; i < p.length; i++) { const u = p[i], v = p[(i + 1) % p.length]; a += u.x * v.y - v.x * u.y; } return a / 2; }
+function chCleanPoly(src) {
+  const out = [];
+  src.forEach(q => { const pt = { x: +(+q.x).toFixed(3), y: +(+q.y).toFixed(3) }, last = out[out.length - 1]; if (!last || Math.hypot(pt.x - last.x, pt.y - last.y) > 0.05) out.push(pt); });
+  while (out.length > 1 && Math.hypot(out[0].x - out[out.length - 1].x, out[0].y - out[out.length - 1].y) <= 0.05) out.pop();
+  if (chPolyArea(out) < 0) out.reverse();   // CCW: dibutuhkan pembuat coakan ban
+  return out;
+}
+/* Fillet generik: bulatkan setiap titik dengan radius r (dibatasi 45% panjang sisi terpendek di sekitarnya) */
+function chFilletPoly(pts, r) {
+  const n = pts.length, out = [];
+  for (let i = 0; i < n; i++) {
+    const p0 = pts[(i - 1 + n) % n], p1 = pts[i], p2 = pts[(i + 1) % n];
+    let v1x = p0.x - p1.x, v1y = p0.y - p1.y, v2x = p2.x - p1.x, v2y = p2.y - p1.y;
+    const l1 = Math.hypot(v1x, v1y), l2 = Math.hypot(v2x, v2y);
+    if (l1 < 1e-6 || l2 < 1e-6) { out.push(p1); continue; }
+    v1x /= l1; v1y /= l1; v2x /= l2; v2y /= l2;
+    const ang = Math.acos(Math.max(-1, Math.min(1, v1x * v2x + v1y * v2y)));
+    if (ang > Math.PI - 0.06 || ang < 0.06) { out.push(p1); continue; }
+    const tanH = Math.tan(ang / 2), t = Math.min(r / tanH, 0.45 * Math.min(l1, l2)), rr = t * tanH;
+    const a = { x: p1.x + v1x * t, y: p1.y + v1y * t }, b = { x: p1.x + v2x * t, y: p1.y + v2y * t };
+    let bx = v1x + v2x, by = v1y + v2y; const bl = Math.hypot(bx, by); bx /= bl; by /= bl;
+    const cd = rr / Math.sin(ang / 2), c = { x: p1.x + bx * cd, y: p1.y + by * cd };
+    const a0 = Math.atan2(a.y - c.y, a.x - c.x), a1 = Math.atan2(b.y - c.y, b.x - c.x);
+    let d = a1 - a0; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI;
+    const steps = Math.max(2, Math.ceil(Math.abs(d) / 0.26));
+    for (let s = 0; s <= steps; s++) { const an = a0 + d * s / steps; out.push({ x: +(c.x + Math.cos(an) * rr).toFixed(3), y: +(c.y + Math.sin(an) * rr).toFixed(3) }); }
+  }
+  return out;
+}
+function chSyncSizeInputs() {
+  if (!chPolyValid(customChassisPoly)) return;
+  const bb = chPolyBBox(customChassisPoly);
+  $("chassisWidth").value = +(bb.x1 - bb.x0).toFixed(2);
+  $("chassisLength").value = +(bb.y1 - bb.y0).toFixed(2);
+}
+/* Pusatkan kontur ke (0,0). Dinding vertikal dan komponen elektronik ikut digeser sebesar yang sama supaya posisi relatifnya tetap. */
+function chRecenter() {
+  if (!chPolyValid(customChassisPoly)) return { dx: 0, dy: 0 };
+  const bb = chPolyBBox(customChassisPoly), cx = +((bb.x0 + bb.x1) / 2).toFixed(3), cy = +((bb.y0 + bb.y1) / 2).toFixed(3);
+  if (Math.abs(cx) < 0.005 && Math.abs(cy) < 0.005) return { dx: 0, dy: 0 };
+  customChassisPoly.forEach(q => { q.x = +(q.x - cx).toFixed(3); q.y = +(q.y - cy).toFixed(3); });
+  verticalWalls.forEach(w => (w.points || []).forEach(q => { q.x = +(q.x - cx).toFixed(3); q.y = +(q.y - cy).toFixed(3); }));
+  ["battery", "mcu", "driver", "driver2", "reg"].forEach(k => { const t = compTransform[k]; if (t) { t.x = +(t.x - cx).toFixed(2); t.y = +(t.y - cy).toFixed(2); } });
+  return { dx: -cx, dy: -cy };
+}
+/* Mengubah Panjang/Lebar di kolom input pada bentuk Gambar Bebas = menskalakan kontur */
+function chScaleIfSizeEdited() {
+  if (!$("chassisShape") || $("chassisShape").value !== "custom" || !chPolyValid(customChassisPoly)) return;
+  const bb = chPolyBBox(customChassisPoly), bw = bb.x1 - bb.x0, bl = bb.y1 - bb.y0;
+  const W = parseFloat($("chassisWidth").value), L = parseFloat($("chassisLength").value);
+  let sx = 1, sy = 1;
+  if (Number.isFinite(W) && W >= 60 && W <= 400 && Math.abs(W - bw) > 0.06 && bw > 1) sx = W / bw;
+  if (Number.isFinite(L) && L >= 60 && L <= 400 && Math.abs(L - bl) > 0.06 && bl > 1) sy = L / bl;
+  if (sx === 1 && sy === 1) return;
+  const cx = (bb.x0 + bb.x1) / 2, cy = (bb.y0 + bb.y1) / 2;
+  customChassisPoly.forEach(q => { q.x = +(cx + (q.x - cx) * sx).toFixed(3); q.y = +(cy + (q.y - cy) * sy).toFixed(3); });
+}
+function chCommit(recenter = true) {
+  if (recenter) chRecenter();
+  chSyncSizeInputs();
+  dxfFreshStart = false;
+  readInputs(); computeGeometry(); chRefreshPointUI(); renderCAD(); autoSaveLastState();
+}
+
+/* ---- Mode gambar (memakai D-Pad yang sama dengan Gambar Dinding) ---- */
+function chSnapDraft(pt, tol) {
+  const pts = wallDraftPoints;
+  if (pts.length >= 3 && Math.hypot(pt.x - pts[0].x, pt.y - pts[0].y) <= tol * 1.6) return { x: pts[0].x, y: pts[0].y, hit: true };
+  let x = pt.x, y = pt.y, hit = false, bx = tol, by = tol;
+  pts.forEach(q => {
+    if (Math.abs(q.x - pt.x) < bx) { bx = Math.abs(q.x - pt.x); x = q.x; hit = true; }
+    if (Math.abs(q.y - pt.y) < by) { by = Math.abs(q.y - pt.y); y = q.y; hit = true; }
+  });
+  return { x, y, hit };
+}
+function startChassisDraw() {
+  closeWallEditPopup(); hideCtxBar();
+  if (window.innerWidth < 768 && !mobileSheetCollapsed) setMobileSheetCollapsed(true);
+  chDrawActive = true; wallDrawActive = true; wallJoyPanMode = false; wallDraftPoints = []; wallDraftAligns = [];
+  wallCursor = { x: 0, y: 0 }; wallSnappedActive = false; wallSnapSegment = null;
+  canvas.classList.add("wall-tap-mode");
+  $("wallPanModeBtn").classList.remove("active");
+  $("wallJoyPad").classList.add("visible");
+  $("wallJoyBuildBtn").disabled = true; $("wallJoyBuildBtn").textContent = "✓ Tutup & Bangun";
+  $("wallUndoBtn").disabled = true; $("wallCancelBtn").disabled = false;
+  updateWallJoyUI(); renderCAD();
+  showToast("✏️ Gambar sasis: ketuk titik di kanvas, tekan OK untuk mengunci. Ketuk titik pertama (atau Tutup & Bangun) untuk menutup kontur.");
+}
+function chConfirmPoint() {
+  const pts = wallDraftPoints, last = pts[pts.length - 1];
+  if (pts.length >= 3 && Math.hypot(pts[0].x - wallCursor.x, pts[0].y - wallCursor.y) < 1.5) { chFinishDraw(); return; }
+  if (last && Math.hypot(last.x - wallCursor.x, last.y - wallCursor.y) < 0.2) { showToast("⚠️ Titik sama dengan titik sebelumnya."); return; }
+  pts.push({ x: wallCursor.x, y: wallCursor.y });
+  $("wallJoyBuildBtn").disabled = pts.length < 3; $("wallUndoBtn").disabled = false;
+  updateWallJoyUI(); renderCAD();
+  showToast(`✓ Titik sasis #${pts.length} dikunci (${wallCursor.x}, ${wallCursor.y})`);
+}
+function chUndoPoint() {
+  wallDraftPoints.pop();
+  $("wallJoyBuildBtn").disabled = wallDraftPoints.length < 3; $("wallUndoBtn").disabled = wallDraftPoints.length === 0;
+  updateWallJoyUI(); renderCAD();
+}
+function chFinishDraw() {
+  if (wallDraftPoints.length < 3) { showToast("⚠️ Minimal 3 titik untuk membentuk sasis."); return; }
+  const poly = chCleanPoly(wallDraftPoints);
+  if (poly.length < 3 || Math.abs(chPolyArea(poly)) < 100) { showToast("⚠️ Luas kontur terlalu kecil."); return; }
+  if (lfPolySelfIntersects(poly)) { showToast("⚠️ Garis kontur saling bersilangan. Hapus titik terakhir (Undo) lalu perbaiki."); return; }
+  pushUndoSnapshot();
+  customChassisPoly = poly; chSelPt = 0;
+  $("chassisShape").value = "custom";
+  cancelWallDraw();
+  chCommit(true); fitView(true);
+  showToast(`✏️ Sasis gambar bebas dibuat: ${poly.length} titik. Seret titik untuk mengedit.`);
+}
+function chResetToStandard() {
+  pushUndoSnapshot();
+  customChassisPoly = null; chSelPt = -1;
+  $("chassisShape").value = "chamfer";
+  onShapeSelect();
+}
+
+/* ---- Edit titik ---- */
+function chRefreshPointUI() {
+  const sel = $("chPtSelect"), st = $("chStatus");
+  if (!sel || !st) return;
+  const ok = chPolyValid(customChassisPoly);
+  if (!ok) { sel.innerHTML = ""; st.textContent = chDrawActive ? "Mode gambar aktif…" : "Belum ada kontur. Tekan ✏️ Gambar Sasis."; return; }
+  if (chSelPt < 0 || chSelPt >= customChassisPoly.length) chSelPt = Math.max(0, Math.min(chSelPt, customChassisPoly.length - 1));
+  sel.innerHTML = customChassisPoly.map((q, i) => `<option value="${i}" ${i === chSelPt ? "selected" : ""}>P${i + 1}  (${q.x.toFixed(1)}, ${q.y.toFixed(1)})</option>`).join("");
+  const q = customChassisPoly[chSelPt];
+  if (q && document.activeElement !== $("chPtX")) $("chPtX").value = q.x;
+  if (q && document.activeElement !== $("chPtY")) $("chPtY").value = q.y;
+  const bb = chPolyBBox(customChassisPoly), bad = lfPolySelfIntersects(customChassisPoly);
+  st.textContent = `${customChassisPoly.length} titik • ${(bb.x1 - bb.x0).toFixed(1)} × ${(bb.y1 - bb.y0).toFixed(1)} mm • luas ${(Math.abs(chPolyArea(customChassisPoly)) / 100).toFixed(1)} cm²`
+    + (bad ? " • ⚠️ garis kontur bersilangan, perbaiki posisi titik." : " • Coakan ban otomatis dibuat di tepi kontur yang sejajar sumbu roda (X = ±lebar/2).");
+}
+function chSelectPoint(v) { chSelPt = parseInt(v) || 0; chRefreshPointUI(); renderCAD(); }
+function chPtInput() {
+  if (!chPolyValid(customChassisPoly)) return;
+  const x = parseFloat($("chPtX").value), y = parseFloat($("chPtY").value);
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+  pushUndoSnapshot();
+  customChassisPoly[chSelPt] = { x: +x.toFixed(3), y: +y.toFixed(3) };
+  chCommit(true);
+}
+function chInsertPoint() {
+  if (!chPolyValid(customChassisPoly)) return;
+  pushUndoSnapshot();
+  const a = customChassisPoly[chSelPt], b = customChassisPoly[(chSelPt + 1) % customChassisPoly.length];
+  customChassisPoly.splice(chSelPt + 1, 0, { x: +((a.x + b.x) / 2).toFixed(3), y: +((a.y + b.y) / 2).toFixed(3) });
+  chSelPt += 1; chCommit(false);
+  showToast("＋ Titik disisipkan di tengah sisi. Seret ke posisi yang diinginkan.");
+}
+function chDeletePoint() {
+  if (!chPolyValid(customChassisPoly)) return;
+  if (customChassisPoly.length <= 3) { showToast("⚠️ Sasis minimal punya 3 titik."); return; }
+  pushUndoSnapshot();
+  customChassisPoly.splice(chSelPt, 1); chSelPt = Math.min(chSelPt, customChassisPoly.length - 1);
+  chCommit(true);
+}
+let chDragState = null;
+function chPointerDown(wPos) {
+  if (!state || state.shape !== "custom" || !chPolyValid(customChassisPoly) || wallDrawActive || layers.cleanBlueprint) return false;
+  const tol = 13 / Math.max(0.3, view.zoom), P = customChassisPoly, n = P.length;
+  let best = -1, bd = tol;
+  P.forEach((q, i) => { const d = Math.hypot(q.x - wPos.x, q.y - wPos.y); if (d < bd) { bd = d; best = i; } });
+  if (best < 0) {
+    let mi = -1; bd = tol * 0.8;
+    for (let i = 0; i < n; i++) { const a = P[i], b = P[(i + 1) % n], d = Math.hypot((a.x + b.x) / 2 - wPos.x, (a.y + b.y) / 2 - wPos.y); if (d < bd && Math.hypot(a.x - b.x, a.y - b.y) > 4) { bd = d; mi = i; } }
+    if (mi < 0) return false;
+    pushUndoSnapshot();
+    const a = P[mi], b = P[(mi + 1) % n];
+    P.splice(mi + 1, 0, { x: +((a.x + b.x) / 2).toFixed(3), y: +((a.y + b.y) / 2).toFixed(3) });
+    best = mi + 1;
+  } else pushUndoSnapshot();
+  closeWallEditPopup(); hideCtxBar();
+  chSelPt = best; chDragState = { moved: false };
+  chRefreshPointUI(); renderCAD();
+  return true;
+}
+function chPointerMove(wPos, free) {
+  if (!chDragState || !chPolyValid(customChassisPoly)) return;
+  const P = customChassisPoly, n = P.length;
+  let x = wPos.x, y = wPos.y;
+  if (!free) {
+    x = Math.round(x * 2) / 2; y = Math.round(y * 2) / 2;
+    const tol = 5 / Math.max(0.3, view.zoom);
+    [P[(chSelPt - 1 + n) % n], P[(chSelPt + 1) % n]].forEach(q => { if (Math.abs(q.x - wPos.x) < tol) x = q.x; if (Math.abs(q.y - wPos.y) < tol) y = q.y; });
+  }
+  P[chSelPt] = { x: +x.toFixed(3), y: +y.toFixed(3) };
+  chDragState.moved = true;
+  chSyncSizeInputs(); readInputs(); computeGeometry(); chRefreshPointUI(); renderCAD();
+}
+function chPointerUp() {
+  if (!chDragState) return;
+  const moved = chDragState.moved; chDragState = null;
+  chCommit(true);
+  if (moved && chPolyValid(customChassisPoly) && lfPolySelfIntersects(customChassisPoly)) showToast("⚠️ Garis kontur bersilangan. Geser titik ke posisi lain atau Undo.");
+}
+
+/* ---- Gambar overlay di kanvas ---- */
+function drawCustomChassisOverlay() {
+  if (!state || !ctx) return;
+  const z = Math.max(0.2, view.zoom);
+  if (chDrawActive) {
+    const pts = wallDraftPoints, pv = [...pts, wallCursor];
+    ctx.save();
+    ctx.lineJoin = "round";
+    if (pv.length >= 2) {
+      ctx.beginPath(); ctx.moveTo(pv[0].x, pv[0].y); for (let i = 1; i < pv.length; i++) ctx.lineTo(pv[i].x, pv[i].y);
+      ctx.strokeStyle = "#f472b6"; ctx.lineWidth = 2 / z; ctx.setLineDash([]); ctx.stroke();
+    }
+    if (pts.length >= 3) {
+      ctx.beginPath(); ctx.moveTo(wallCursor.x, wallCursor.y); ctx.lineTo(pts[0].x, pts[0].y);
+      ctx.strokeStyle = "rgba(244,114,182,0.55)"; ctx.lineWidth = 1.2 / z; ctx.setLineDash([4 / z, 3 / z]); ctx.stroke(); ctx.setLineDash([]);
+      ctx.beginPath(); ctx.moveTo(pts[0].x, pts[0].y); pts.forEach(q => ctx.lineTo(q.x, q.y)); ctx.lineTo(wallCursor.x, wallCursor.y); ctx.closePath();
+      ctx.fillStyle = "rgba(244,114,182,0.10)"; ctx.fill();
+    }
+    pts.forEach((q, i) => { ctx.beginPath(); ctx.arc(q.x, q.y, (i === 0 ? 6 : 4) / z, 0, Math.PI * 2); ctx.fillStyle = i === 0 ? "#fbbf24" : "#f472b6"; ctx.fill(); ctx.lineWidth = 1 / z; ctx.strokeStyle = "#0f172a"; ctx.stroke(); });
+    ctx.beginPath(); ctx.arc(wallCursor.x, wallCursor.y, 5 / z, 0, Math.PI * 2); ctx.strokeStyle = wallSnappedActive ? "#34d399" : "#f8fafc"; ctx.lineWidth = 1.6 / z; ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(wallCursor.x - 9 / z, wallCursor.y); ctx.lineTo(wallCursor.x + 9 / z, wallCursor.y); ctx.moveTo(wallCursor.x, wallCursor.y - 9 / z); ctx.lineTo(wallCursor.x, wallCursor.y + 9 / z); ctx.stroke();
+    ctx.restore();
+    return;
+  }
+  if (state.shape !== "custom" || !chPolyValid(customChassisPoly) || layers.cleanBlueprint) return;
+  const P = customChassisPoly, n = P.length;
+  ctx.save();
+  ctx.beginPath(); ctx.moveTo(P[0].x, P[0].y); for (let i = 1; i < n; i++) ctx.lineTo(P[i].x, P[i].y); ctx.closePath();
+  ctx.strokeStyle = "rgba(251,191,36,0.65)"; ctx.lineWidth = 1.1 / z; ctx.setLineDash([5 / z, 3 / z]); ctx.stroke(); ctx.setLineDash([]);
+  for (let i = 0; i < n; i++) {
+    const a = P[i], b = P[(i + 1) % n];
+    if (Math.hypot(a.x - b.x, a.y - b.y) <= 4) continue;
+    const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+    ctx.beginPath(); ctx.arc(mx, my, 3 / z, 0, Math.PI * 2); ctx.fillStyle = "rgba(251,191,36,0.35)"; ctx.fill();
+  }
+  P.forEach((q, i) => {
+    ctx.beginPath(); ctx.arc(q.x, q.y, (i === chSelPt ? 6 : 4.5) / z, 0, Math.PI * 2);
+    ctx.fillStyle = i === chSelPt ? "#fbbf24" : "#0f172a"; ctx.fill();
+    ctx.lineWidth = 1.6 / z; ctx.strokeStyle = "#fbbf24"; ctx.stroke();
+  });
+  ctx.restore();
+}
 
 /* ============================================================================
    MODALS, CLOUD SAVE/OPEN & EXPORT DXF/SVG/BOM/3D
@@ -4575,6 +4885,22 @@ function runDesignAudit() {
   const add = (id, title, status, desc, fixes = []) => R.push({ id, title, status, desc, fixes });
   const setVal = (id, v) => { const el = $(id); if (el) el.value = v; };
   const lfM = geom.lfMetrics, topY = lfM ? lfM.headFrontY : hl;
+
+  // 0. Sasis gambar bebas: kontur tidak boleh berpotongan sendiri, tidak terlalu sempit
+  if (state.shape === "custom") {
+    if (!chPolyValid(customChassisPoly)) add("shape", "Sasis Gambar Bebas", "fail", "Bentuk Gambar Bebas dipilih tetapi belum ada kontur. Tekan ✏️ Gambar Sasis atau pilih bentuk lain.");
+    else {
+      const cpoly = getChassisPolygon(false), bb = chPolyBBox(customChassisPoly);
+      const issues = [];
+      if (lfPolySelfIntersects(customChassisPoly)) issues.push("kontur berpotongan sendiri (garis saling silang)");
+      if (lfPolySelfIntersects(cpoly) && !issues.length) issues.push("kontur setelah coakan ban berpotongan sendiri");
+      let minEdge = Infinity; customChassisPoly.forEach((a, i) => { const b = customChassisPoly[(i + 1) % customChassisPoly.length]; minEdge = Math.min(minEdge, Math.hypot(a.x - b.x, a.y - b.y)); });
+      if (minEdge < 1) issues.push(`ada sisi sangat pendek (${minEdge.toFixed(2)} mm), sulit dipotong`);
+      if (bb.x1 - bb.x0 < 60 || bb.y1 - bb.y0 < 60) issues.push("ukuran kurang dari 60 mm sehingga dibulatkan ke 60 mm oleh editor");
+      if (issues.length) add("shape", "Sasis Gambar Bebas", issues[0].includes("berpotongan") ? "fail" : "warn", issues.join(" • ") + ".");
+      else add("shape", "Sasis Gambar Bebas", "pass", `${customChassisPoly.length} titik, ${(bb.x1 - bb.x0).toFixed(1)} × ${(bb.y1 - bb.y0).toFixed(1)} mm, kontur tidak berpotongan.`);
+    }
+  }
 
   // 1. Dinamo
   const gap = geom.minMotorGap;
