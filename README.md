@@ -115,6 +115,10 @@ Tombol **Simulator** menampilkan arena dan menggerakkan robot sesuai desain.
 - Ukuran gearbox TT dan beberapa ukuran dinamo diambil dari gambar dimensi yang dikirim pengguna. Ukur komponen asli dengan jangka sorong sebelum memotong.
 - DXF dan model 3D belum diperiksa di software CAD atau pada mesin potong. Cek ulang sebelum produksi.
 
+## Bila tampilan atau tombol tidak berubah setelah update
+
+Browser bisa menyimpan `js/` dan `css/` lama di cache. Tautan di HTML sudah memakai penanda versi (`?v=...`). Naikkan penanda itu di `index.html` dan `viewer_3d.html` setiap kali file di `css/` atau `js/` diubah. Bila masih sama, muat ulang paksa (Ctrl+Shift+R, atau hapus data situs di ponsel) dan pastikan seluruh isi folder lama diganti.
+
 ## Pengembangan
 
 Semua kode berupa JavaScript, HTML, dan CSS biasa tanpa framework dan tanpa langkah build. `js/index.js` dan `js/viewer_3d.js` memakai variabel global (script klasik, bukan modul), jadi urutan pemuatan di HTML penting. Ubah file langsung lalu muat ulang browser.
