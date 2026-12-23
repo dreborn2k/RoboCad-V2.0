@@ -54,7 +54,7 @@ wallGridStep = 5,
 wallSnapChassis = true,
 wallSnappedActive = false,
 wallSnapSegment = null;
-let customChassisPoly = null, chDrawActive = false, chSelPt = -1, chSnapNote = "";
+let chBlank = false, customChassisPoly = null, chDrawActive = false, chSelPt = -1, chSnapNote = "";
 
 function hexToRgba(hex, alpha = 0.28) {
   const clean = (hex || "#10b981").replace("#", "").trim();
@@ -745,6 +745,7 @@ function loadDesignPayload(payload, toastMessage = null, recordUndo = true) {
     : null;
   if (customChassisPoly && customChassisPoly.length < 3) customChassisPoly = null;
   chDrawActive = false; chSelPt = -1;
+  chBlank = !!(payload.inputs && payload.inputs.chassisShape === "custom") && !customChassisPoly;
   verticalWalls = Array.isArray(payload.verticalWalls) ? payload.verticalWalls.filter(w => w && Array.isArray(w.points) && w.points.length >= 2).map(w => ({...w, align: w.align || "center", color: w.color || "#10b981", points:w.points.map(pt=>({x:Number(pt.x),y:Number(pt.y)})).filter(pt=>Number.isFinite(pt.x)&&Number.isFinite(pt.y)), visible:w.visible !== false})).map(normalizeWallAlign) : [];
   selectedWallId = verticalWalls.length ? verticalWalls[0].id : null;
   wallDrawActive = false; wallJoyPanMode = false; wallDraftPoints = [];
@@ -936,6 +937,7 @@ const PRESETS = {
 function applyPreset(key) {
   const p = PRESETS[key];
   if (!p) return;
+  chBlank = false;
   dxfFreshStart = false; importedChassisPolygon = null; customChassisPoly = null; chDrawActive = false; currentProjectName = p.name;
   if ($("wcEnable")) $("wcEnable").checked = false;   // preset tidak memakai wheel caster 2WD
   if ($("wcBallDia")) $("wcBallDia").value = "0"; if ($("lfCasterBallDia")) $("lfCasterBallDia").value = "0";
@@ -957,6 +959,7 @@ function onRoleSelect() {
 
 function onShapeSelect() {
   dxfFreshStart = false;
+  if ($("chassisShape").value !== "custom") { chBlank = false; if (chDrawActive) cancelWallDraw(); }
   if ($("chassisShape").value === "custom") {
     if (!chPolyValid(customChassisPoly)) {
       // salin bentuk sebelumnya (state lama) menjadi titik yang bisa diedit
@@ -2246,6 +2249,8 @@ function renderCAD() {
   ctx.translate(w / 2 + view.panX, h / 2 + view.panY);
   ctx.scale(view.zoom, -view.zoom);
 
+  if (chBlank) { drawBlankAxes(isBp, w, h); drawCustomChassisOverlay(); ctx.restore(); return; }
+
   drawChassisPlate(isBp);
   drawVerticalWalls2D();
   if (!isBp) {
@@ -2259,6 +2264,34 @@ function renderCAD() {
   if (layers.ortho) drawOrthographicViews(isBp);
 
   ctx.restore();
+}
+
+function drawBlankAxes(isBp, w, h) {
+  const z = Math.max(0.2, view.zoom), ext = Math.max(w, h) / z + 400;
+  ctx.save();
+  ctx.lineWidth = 1.2 / z;
+  ctx.setLineDash([6 / z, 4 / z]);
+  ctx.strokeStyle = isBp ? "rgba(56,189,248,0.7)" : "rgba(52,211,153,0.65)";
+  ctx.beginPath(); ctx.moveTo(-ext, 0); ctx.lineTo(ext, 0); ctx.stroke();
+  ctx.strokeStyle = isBp ? "rgba(56,189,248,0.7)" : "rgba(251,191,36,0.65)";
+  ctx.beginPath(); ctx.moveTo(0, -ext); ctx.lineTo(0, ext); ctx.stroke();
+  ctx.setLineDash([]);
+  const tick = z >= 2.2 ? 10 : 20, tl = 2 / z, lim = Math.min(ext, 300);
+  ctx.strokeStyle = "rgba(148,163,184,0.7)"; ctx.beginPath();
+  for (let v = -lim; v <= lim; v += tick) { if (!v) continue; ctx.moveTo(v, -tl); ctx.lineTo(v, tl); ctx.moveTo(-tl, v); ctx.lineTo(tl, v); }
+  ctx.stroke();
+  for (let v = -lim; v <= lim; v += tick * 2) { if (!v) continue; drawLabel(String(v), v, -14 / z, "#64748b", 10 / z); drawLabel(String(v), 8 / z, v - 3 / z, "#64748b", 10 / z, "left"); }
+  drawLabel("X (kiri–kanan)", Math.min(lim, (w / 2 - 20) / z), 10 / z, "#34d399", 11 / z, "right");
+  drawLabel("Y (depan ▲)", 10 / z, Math.min(lim, (h / 2 - 20) / z), "#fbbf24", 11 / z, "left");
+  drawLabel("0,0 = pusat sasis", 8 / z, -16 / z, "#94a3b8", 10 / z, "left");
+  ctx.restore();
+  if (!chDrawActive) {
+    ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0);
+    const dpr = window.devicePixelRatio || 1; ctx.scale(dpr, dpr);
+    ctx.fillStyle = "#94a3b8"; ctx.font = "13px sans-serif"; ctx.textAlign = "center";
+    ctx.fillText("Kanvas kosong. Tekan ✏️ Gambar Sasis, atau pilih Preset / Bentuk Sasis.", w / 2, h - 28);
+    ctx.restore();
+  }
 }
 
 function drawGrid(w, h, isBp) {
@@ -3886,7 +3919,7 @@ function chFinishDraw() {
   if (poly.length < 3 || Math.abs(chPolyArea(poly)) < 100) { showToast("⚠️ Luas kontur terlalu kecil."); return; }
   if (lfPolySelfIntersects(poly)) { showToast("⚠️ Garis kontur saling bersilangan. Hapus titik terakhir (Undo) lalu perbaiki."); return; }
   pushUndoSnapshot();
-  customChassisPoly = poly; chSelPt = 0;
+  customChassisPoly = poly; chSelPt = 0; chBlank = false;
   $("chassisShape").value = "custom";
   cancelWallDraw();
   chCommit(true); fitView(true);
@@ -4708,6 +4741,7 @@ function addPartLabelDXF(lines, text, outer, inner, holes) {
   lines.push("0","TEXT","8","CHASSIS_LABEL","62","5","10",sp.x.toFixed(3),"20",sp.y.toFixed(3),"30","0","40",h.toFixed(3),"1",text,"72","1","73","2","11",sp.x.toFixed(3),"21",sp.y.toFixed(3),"31","0");
 }
 function exportDXF() {
+  if (chBlank) { showToast("⚠️ Sasis belum digambar. Gambar sasis dulu atau pilih preset."); return; }
   const outer = getChassisPolygon(false), inner = [...getWeightReductionPolygons(), ...getZipTiePolygons()], holes = getAllDrillHoles().filter(h => !h.isUpper);
   const lines = ["0","SECTION","2","ENTITIES"];
   const addPoly = (pts0, layer, col) => {
@@ -4866,7 +4900,16 @@ function copyBomToClipboard() { navigator.clipboard?.writeText($("bomContentBox"
 function sendBomToWhatsApp() { window.open(`https://wa.me/628551291055?text=${encodeURIComponent($("bomContentBox").textContent)}`, "_blank"); }
 function openHelpModal() { $("helpModal").classList.add("show"); }
 function openViewer3D() { autoSaveLastState(); window.open("./viewer_3d.html", "_blank"); }
-function newDesign() { pushUndoSnapshot(); verticalWalls = []; selectedWallId = null; refreshWallSelect(); updateWallStatus(); applyPreset("soccer_4wd"); showToast("＋ Desain baru siap digunakan."); }
+function newDesign() {
+  pushUndoSnapshot(); verticalWalls = []; selectedWallId = null; refreshWallSelect(); updateWallStatus();
+  applyPreset("soccer_4wd");   // reset semua parameter ke nilai awal
+  // Kanvas kosong: hanya sumbu X dan Y sebagai acuan garis tengah. Pengguna menggambar sasis sendiri atau memilih layout/preset.
+  customChassisPoly = null; chSelPt = -1; chBlank = true;
+  $("chassisShape").value = "custom"; $("presetSelect").value = "custom";
+  readInputs(); computeGeometry(); view.panX = 0; view.panY = 0; view.zoom = Math.min(4, view.zoom || 2); chRefreshPointUI();
+  startChassisDraw();
+  showToast("＋ Kanvas kosong. Gambar sasis dengan D-Pad/ketuk kanvas, atau pilih Preset / Bentuk Sasis untuk memakai layout yang ada.");
+}
 /* ============================================================================
    CHECK DESIGN / ANALISA TEKNIK (modal 🩺) — pemeriksaan nyata + Auto-Fix
    ============================================================================ */
