@@ -54,7 +54,7 @@ wallGridStep = 5,
 wallSnapChassis = true,
 wallSnappedActive = false,
 wallSnapSegment = null;
-let chBlank = false, customChassisPoly = null, chDrawActive = false, chSelPt = -1, chSnapNote = "";
+let chSel = new Set(), chMulti = false, chBlank = false, customChassisPoly = null, chDrawActive = false, chSelPt = -1, chSnapNote = "";
 
 function hexToRgba(hex, alpha = 0.28) {
   const clean = (hex || "#10b981").replace("#", "").trim();
@@ -744,7 +744,7 @@ function loadDesignPayload(payload, toastMessage = null, recordUndo = true) {
     ? payload.customChassisPoly.map(p => ({x:Number(p.x),y:Number(p.y)})).filter(p => Number.isFinite(p.x) && Number.isFinite(p.y))
     : null;
   if (customChassisPoly && customChassisPoly.length < 3) customChassisPoly = null;
-  chDrawActive = false; chSelPt = -1;
+  chDrawActive = false; chSelPt = -1; chSel = new Set();
   chBlank = !!(payload.inputs && payload.inputs.chassisShape === "custom") && !customChassisPoly;
   verticalWalls = Array.isArray(payload.verticalWalls) ? payload.verticalWalls.filter(w => w && Array.isArray(w.points) && w.points.length >= 2).map(w => ({...w, align: w.align || "center", color: w.color || "#10b981", points:w.points.map(pt=>({x:Number(pt.x),y:Number(pt.y)})).filter(pt=>Number.isFinite(pt.x)&&Number.isFinite(pt.y)), visible:w.visible !== false})).map(normalizeWallAlign) : [];
   selectedWallId = verticalWalls.length ? verticalWalls[0].id : null;
@@ -3503,7 +3503,7 @@ function finishWallDraw() {
   showToast(`🧱 ${name} berhasil dibuat!`);
 }
 function cancelWallDraw() {
-  if (chDrawActive) { chDrawActive = false; chSnapNote = ""; if ($("wallJoyBuildBtn")) $("wallJoyBuildBtn").textContent = "✓ Build"; chRefreshPointUI(); }
+  if (chDrawActive) { chDrawActive = false; chSnapNote = ""; if ($("wallJoyBuildBtn")) $("wallJoyBuildBtn").textContent = "✓ Build"; if ($("chMirrorRow")) $("chMirrorRow").style.display = "none"; const am = document.querySelector("#wallJoyPad .wall-align-mini"); if (am) am.style.display = ""; chRefreshPointUI(); }
   wallDrawActive = false; wallJoyPanMode = false; wallDraftPoints = []; wallDraftAligns = []; wallSnappedActive = false; wallSnapSegment = null;
   canvas.classList.remove("wall-tap-mode");
   $("wallJoyPad").classList.remove("visible");
@@ -3697,7 +3697,7 @@ canvas.addEventListener("pointerdown", e => {
   const wPos = screenToWorld(sx, sy);
   view.lastX = sx; view.lastY = sy;
 
-  if (chPointerDown(wPos)) { view.mode = "drag_chpt"; return; }
+  if (chPointerDown(wPos, e.shiftKey || e.ctrlKey || e.metaKey)) { view.mode = "drag_chpt"; return; }
 
   if (verticalWalls.length > 0) {
     const hitWall = findClickedWall(wPos, 5.5 / Math.max(0.7, view.zoom * 0.5));
@@ -3819,16 +3819,18 @@ function chCleanPoly(src) {
   return out;
 }
 /* Fillet generik: bulatkan setiap titik dengan radius r (dibatasi 45% panjang sisi terpendek di sekitarnya) */
-function chFilletPoly(pts, r) {
+function chFilletPoly(pts, r, only = null, chamfer = false) {
   const n = pts.length, out = [];
   for (let i = 0; i < n; i++) {
     const p0 = pts[(i - 1 + n) % n], p1 = pts[i], p2 = pts[(i + 1) % n];
+    if (only && !only.has(i)) { out.push(p1); continue; }
     let v1x = p0.x - p1.x, v1y = p0.y - p1.y, v2x = p2.x - p1.x, v2y = p2.y - p1.y;
     const l1 = Math.hypot(v1x, v1y), l2 = Math.hypot(v2x, v2y);
     if (l1 < 1e-6 || l2 < 1e-6) { out.push(p1); continue; }
     v1x /= l1; v1y /= l1; v2x /= l2; v2y /= l2;
     const ang = Math.acos(Math.max(-1, Math.min(1, v1x * v2x + v1y * v2y)));
     if (ang > Math.PI - 0.06 || ang < 0.06) { out.push(p1); continue; }
+    if (chamfer) { const t = Math.min(r, 0.45 * Math.min(l1, l2)); out.push({ x: +(p1.x + v1x * t).toFixed(3), y: +(p1.y + v1y * t).toFixed(3) }, { x: +(p1.x + v2x * t).toFixed(3), y: +(p1.y + v2y * t).toFixed(3) }); continue; }
     const tanH = Math.tan(ang / 2), t = Math.min(r / tanH, 0.45 * Math.min(l1, l2)), rr = t * tanH;
     const a = { x: p1.x + v1x * t, y: p1.y + v1y * t }, b = { x: p1.x + v2x * t, y: p1.y + v2y * t };
     let bx = v1x + v2x, by = v1y + v2y; const bl = Math.hypot(bx, by); bx /= bl; by /= bl;
@@ -3876,9 +3878,36 @@ function chCommit(recenter = true) {
 }
 
 /* ---- Mode gambar (memakai D-Pad yang sama dengan Gambar Dinding) ---- */
+function chMirrorMode() { const el = $("chMirrorMode"); return el ? el.value : "none"; }
+function chMinPts() { return chMirrorMode() === "none" ? 3 : 2; }
+/* Garis simetri = garis tengah sasis: sumbu Y (x = 0) untuk "vertical", sumbu X (y = 0) untuk "horizontal". Rantai terbuka digandakan lalu disambung menjadi kontur utuh. */
+function chMirrorOutline(chain, mode) {
+  const mx = q => ({ x: -q.x, y: q.y }), my = q => ({ x: q.x, y: -q.y });
+  const copy = chain.map(q => ({ x: q.x, y: q.y }));
+  if (mode === "vertical") return copy.concat(chain.map(mx).reverse());
+  if (mode === "horizontal") return copy.concat(chain.map(my).reverse());
+  if (mode === "both") { const half = copy.concat(chain.map(mx).reverse()); return half.concat(half.map(my).reverse()); }
+  return copy;
+}
+function chMirrorChanged() {
+  if (!chDrawActive) return;
+  const ok = wallDraftPoints.length >= chMinPts();
+  $("wallJoyBuildBtn").disabled = !ok;
+  $("wallJoyBuildBtn").textContent = chMirrorMode() === "none" ? "✓ Tutup & Bangun" : "✓ Mirror & Bangun";
+  const hint = { none: "", vertical: "Gambar satu sisi (kiri atau kanan). Sisi lainnya dibuat otomatis (mirror terhadap sumbu Y).", horizontal: "Gambar separuh atas atau bawah. Separuh lainnya dibuat otomatis (mirror terhadap sumbu X).", both: "Gambar satu kuadran. Tiga kuadran lainnya dibuat otomatis (mirror sumbu X dan Y)." }[chMirrorMode()];
+  if (hint) showToast("🪞 " + hint);
+  updateWallJoyUI(); renderCAD();
+}
 function chSnapDraft(pt, tol) {
-  const pts = wallDraftPoints;
-  if (pts.length >= 3 && Math.hypot(pt.x - pts[0].x, pt.y - pts[0].y) <= tol * 1.6) return { x: pts[0].x, y: pts[0].y, hit: true };
+  const pts = wallDraftPoints, mm = chMirrorMode();
+  if (mm !== "none") {   // titik di sumbu simetri menempel ke sumbu supaya kontur menyatu rapat
+    const o = { x: pt.x, y: pt.y, hit: false };
+    if ((mm === "vertical" || mm === "both") && Math.abs(pt.x) <= tol) { o.x = 0; o.hit = true; }
+    if ((mm === "horizontal" || mm === "both") && Math.abs(pt.y) <= tol) { o.y = 0; o.hit = true; }
+    if (o.hit) return o;
+  }
+  if (mm === "none") { /* penutupan ke titik awal hanya untuk mode tanpa mirror */ }
+  if (mm === "none" && pts.length >= 3 && Math.hypot(pt.x - pts[0].x, pt.y - pts[0].y) <= tol * 1.6) return { x: pts[0].x, y: pts[0].y, hit: true };
   let x = pt.x, y = pt.y, hit = false, bx = tol, by = tol;
   pts.forEach(q => {
     if (Math.abs(q.x - pt.x) < bx) { bx = Math.abs(q.x - pt.x); x = q.x; hit = true; }
@@ -3894,30 +3923,36 @@ function startChassisDraw() {
   canvas.classList.add("wall-tap-mode");
   $("wallPanModeBtn").classList.remove("active");
   $("wallJoyPad").classList.add("visible");
-  $("wallJoyBuildBtn").disabled = true; $("wallJoyBuildBtn").textContent = "✓ Tutup & Bangun";
+  $("wallJoyBuildBtn").disabled = true; $("wallJoyBuildBtn").textContent = chMirrorMode() === "none" ? "✓ Tutup & Bangun" : "✓ Mirror & Bangun";
+  if ($("chMirrorRow")) $("chMirrorRow").style.display = "flex"; const am = document.querySelector("#wallJoyPad .wall-align-mini"); if (am) am.style.display = "none";
   $("wallUndoBtn").disabled = true; $("wallCancelBtn").disabled = false;
   updateWallJoyUI(); renderCAD();
   showToast("✏️ Gambar sasis: ketuk titik di kanvas, tekan OK untuk mengunci. Ketuk titik pertama (atau Tutup & Bangun) untuk menutup kontur.");
 }
 function chConfirmPoint() {
   const pts = wallDraftPoints, last = pts[pts.length - 1];
-  if (pts.length >= 3 && Math.hypot(pts[0].x - wallCursor.x, pts[0].y - wallCursor.y) < 1.5) { chFinishDraw(); return; }
+  if (chMirrorMode() === "none" && pts.length >= 3 && Math.hypot(pts[0].x - wallCursor.x, pts[0].y - wallCursor.y) < 1.5) { chFinishDraw(); return; }
   if (last && Math.hypot(last.x - wallCursor.x, last.y - wallCursor.y) < 0.2) { showToast("⚠️ Titik sama dengan titik sebelumnya."); return; }
   pts.push({ x: wallCursor.x, y: wallCursor.y });
-  $("wallJoyBuildBtn").disabled = pts.length < 3; $("wallUndoBtn").disabled = false;
+  $("wallJoyBuildBtn").disabled = pts.length < chMinPts(); $("wallUndoBtn").disabled = false;
   updateWallJoyUI(); renderCAD();
   showToast(`✓ Titik sasis #${pts.length} dikunci (${wallCursor.x}, ${wallCursor.y})`);
 }
 function chUndoPoint() {
   wallDraftPoints.pop();
-  $("wallJoyBuildBtn").disabled = wallDraftPoints.length < 3; $("wallUndoBtn").disabled = wallDraftPoints.length === 0;
+  $("wallJoyBuildBtn").disabled = wallDraftPoints.length < chMinPts(); $("wallUndoBtn").disabled = wallDraftPoints.length === 0;
   updateWallJoyUI(); renderCAD();
 }
 function chFinishDraw() {
-  if (wallDraftPoints.length < 3) { showToast("⚠️ Minimal 3 titik untuk membentuk sasis."); return; }
-  const poly = chCleanPoly(wallDraftPoints);
+  const mm = chMirrorMode();
+  if (wallDraftPoints.length < chMinPts()) { showToast(mm === "none" ? "⚠️ Minimal 3 titik untuk membentuk sasis." : "⚠️ Minimal 2 titik untuk di-mirror."); return; }
+  const dp = wallDraftPoints, side = (k, v) => dp.every(q => q[k] >= -0.05) || dp.every(q => q[k] <= 0.05);
+  if (((mm === "vertical" || mm === "both") && !side("x", 0)) || ((mm === "horizontal" || mm === "both") && !side("y", 0))) {
+    showToast("⚠️ Semua titik harus berada di satu sisi garis simetri (boleh tepat di sumbu). Undo titik yang melewati sumbu."); return;
+  }
+  const poly = chCleanPoly(chMirrorOutline(wallDraftPoints, mm));
   if (poly.length < 3 || Math.abs(chPolyArea(poly)) < 100) { showToast("⚠️ Luas kontur terlalu kecil."); return; }
-  if (lfPolySelfIntersects(poly)) { showToast("⚠️ Garis kontur saling bersilangan. Hapus titik terakhir (Undo) lalu perbaiki."); return; }
+  if (lfPolySelfIntersects(poly)) { showToast(mm === "none" ? "⚠️ Garis kontur saling bersilangan. Hapus titik terakhir (Undo) lalu perbaiki." : "⚠️ Hasil mirror bersilangan: titik tidak boleh melewati sumbu simetri. Hapus titik terakhir (Undo) lalu perbaiki."); return; }
   pushUndoSnapshot();
   customChassisPoly = poly; chSelPt = 0; chBlank = false;
   $("chassisShape").value = "custom";
@@ -3927,7 +3962,7 @@ function chFinishDraw() {
 }
 function chResetToStandard() {
   pushUndoSnapshot();
-  customChassisPoly = null; chSelPt = -1;
+  customChassisPoly = null; chSelPt = -1; chSel = new Set();
   $("chassisShape").value = "chamfer";
   onShapeSelect();
 }
@@ -3944,10 +3979,10 @@ function chRefreshPointUI() {
   if (q && document.activeElement !== $("chPtX")) $("chPtX").value = q.x;
   if (q && document.activeElement !== $("chPtY")) $("chPtY").value = q.y;
   const bb = chPolyBBox(customChassisPoly), bad = lfPolySelfIntersects(customChassisPoly);
-  st.textContent = `${customChassisPoly.length} titik • ${(bb.x1 - bb.x0).toFixed(1)} × ${(bb.y1 - bb.y0).toFixed(1)} mm • luas ${(Math.abs(chPolyArea(customChassisPoly)) / 100).toFixed(1)} cm²`
+  st.textContent = `${customChassisPoly.length} titik${chSel.size ? " (" + chSel.size + " dipilih)" : ""} • ${(bb.x1 - bb.x0).toFixed(1)} × ${(bb.y1 - bb.y0).toFixed(1)} mm • luas ${(Math.abs(chPolyArea(customChassisPoly)) / 100).toFixed(1)} cm²`
     + (bad ? " • ⚠️ garis kontur bersilangan, perbaiki posisi titik." : " • Coakan ban otomatis dibuat di tepi kontur yang sejajar sumbu roda (X = ±lebar/2).");
 }
-function chSelectPoint(v) { chSelPt = parseInt(v) || 0; chRefreshPointUI(); renderCAD(); }
+function chSelectPoint(v) { chSelPt = parseInt(v) || 0; chSel = new Set([chSelPt]); chRefreshPointUI(); renderCAD(); }
 function chPtInput() {
   if (!chPolyValid(customChassisPoly)) return;
   const x = parseFloat($("chPtX").value), y = parseFloat($("chPtY").value);
@@ -3961,46 +3996,129 @@ function chInsertPoint() {
   pushUndoSnapshot();
   const a = customChassisPoly[chSelPt], b = customChassisPoly[(chSelPt + 1) % customChassisPoly.length];
   customChassisPoly.splice(chSelPt + 1, 0, { x: +((a.x + b.x) / 2).toFixed(3), y: +((a.y + b.y) / 2).toFixed(3) });
-  chSelPt += 1; chCommit(false);
+  chSelPt += 1; chSel = new Set([chSelPt]); chCommit(false);
   showToast("＋ Titik disisipkan di tengah sisi. Seret ke posisi yang diinginkan.");
 }
-function chDeletePoint() {
-  if (!chPolyValid(customChassisPoly)) return;
-  if (customChassisPoly.length <= 3) { showToast("⚠️ Sasis minimal punya 3 titik."); return; }
+function chDeletePoint() { chDeleteSelected(); }
+
+/* ---- Alat edit polyline: pilih, hapus, putar, mirror, trim, fillet, chamfer ---- */
+function chToggleMulti() { chMulti = !chMulti; const b = $("chMultiBtn"); if (b) b.classList.toggle("active", chMulti); showToast(chMulti ? "☑ Multi-Pilih aktif: ketuk titik/garis untuk menambah atau mengurangi pilihan." : "Multi-Pilih mati."); }
+function chSelectAll() { if (!chPolyValid(customChassisPoly)) return; chSel = new Set(customChassisPoly.map((_, i) => i)); chRefreshPointUI(); renderCAD(); }
+function chClearSel() { chSel = new Set(chSelPt >= 0 ? [] : []); chRefreshPointUI(); renderCAD(); }
+function chSelIdx() { return [...chSel].filter(i => chPolyValid(customChassisPoly) && i < customChassisPoly.length).sort((a, b) => a - b); }
+/* Terapkan hasil edit: bersihkan, validasi bersilang, simpan, hitung ulang */
+function chApplyEdit(newPts, msg) {
+  const poly = chCleanPoly(newPts);
+  if (poly.length < 3 || Math.abs(chPolyArea(poly)) < 100) { showToast("⚠️ Hasil edit terlalu kecil / kurang dari 3 titik. Dibatalkan."); return false; }
   pushUndoSnapshot();
-  customChassisPoly.splice(chSelPt, 1); chSelPt = Math.min(chSelPt, customChassisPoly.length - 1);
+  customChassisPoly = poly; chSel = new Set(); chSelPt = Math.min(Math.max(chSelPt, 0), poly.length - 1);
   chCommit(true);
+  showToast(lfPolySelfIntersects(poly) ? "⚠️ Hasil edit membuat garis kontur bersilangan. Perbaiki atau Undo." : msg);
+  return true;
 }
+function chDeleteSelected() {
+  if (!chPolyValid(customChassisPoly)) return;
+  const sel = chSelIdx(); if (!sel.length) sel.push(chSelPt);
+  if (customChassisPoly.length - sel.length < 3) { showToast("⚠️ Sasis minimal punya 3 titik."); return; }
+  const keep = customChassisPoly.filter((_, i) => !sel.includes(i));
+  chSelPt = Math.max(0, Math.min(sel[0] - 1, keep.length - 1));
+  chApplyEdit(keep, `🗑 ${sel.length} titik dihapus.`);
+}
+function chRotate(sign) {
+  if (!chPolyValid(customChassisPoly)) return;
+  const deg = parseFloat($("chRotAng").value); if (!Number.isFinite(deg) || !deg) { showToast("⚠️ Isi sudut putar (derajat)."); return; }
+  const sel = chSelIdx(), all = !sel.length, set = new Set(all ? customChassisPoly.map((_, i) => i) : sel);
+  let cx = 0, cy = 0;
+  if (!all) { set.forEach(i => { cx += customChassisPoly[i].x; cy += customChassisPoly[i].y; }); cx /= set.size; cy /= set.size; }   // pivot: pusat titik terpilih (seluruh kontur: pusat 0,0)
+  const a = sign * deg * Math.PI / 180, c = Math.cos(a), sn = Math.sin(a);
+  const out = customChassisPoly.map((q, i) => set.has(i) ? { x: cx + (q.x - cx) * c - (q.y - cy) * sn, y: cy + (q.x - cx) * sn + (q.y - cy) * c } : { x: q.x, y: q.y });
+  chApplyEdit(out, `⟳ ${all ? "Seluruh kontur" : set.size + " titik"} diputar ${sign * deg}°.`);
+}
+function chMirror(axis) {   // axis "x": kiri↔kanan (x → −x), "y": atas↔bawah (y → −y). Sumbu = garis tengah sasis.
+  if (!chPolyValid(customChassisPoly)) return;
+  const sel = chSelIdx(), all = !sel.length, set = new Set(all ? customChassisPoly.map((_, i) => i) : sel);
+  const out = customChassisPoly.map((q, i) => set.has(i) ? { x: axis === "x" ? -q.x : q.x, y: axis === "y" ? -q.y : q.y } : { x: q.x, y: q.y });
+  chApplyEdit(out, `⇋ ${all ? "Seluruh kontur" : set.size + " titik"} di-mirror terhadap sumbu ${axis === "x" ? "Y (kiri↔kanan)" : "X (atas↔bawah)"}.`);
+}
+function chFilletSel(chamfer) {
+  if (!chPolyValid(customChassisPoly)) return;
+  const r = parseFloat($("chFilRad").value); if (!Number.isFinite(r) || r <= 0) { showToast("⚠️ Isi radius/jarak > 0 mm."); return; }
+  const sel = chSelIdx(), only = sel.length ? new Set(sel) : null;
+  chApplyEdit(chFilletPoly(customChassisPoly, r, only, chamfer), `${chamfer ? "◣ Chamfer" : "⌒ Fillet"} ${r} mm diterapkan pada ${only ? only.size + " titik" : "semua titik"}.`);
+}
+function chTrimSeg() {
+  if (!chPolyValid(customChassisPoly)) return;
+  const P = customChassisPoly, n = P.length, sel = chSelIdx();
+  let i = -1;
+  for (const k of sel) if (sel.includes((k + 1) % n)) { i = k; break; }
+  if (i < 0) { showToast("⚠️ Pilih satu garis (ketuk garis di kanvas) untuk di-trim."); return; }
+  const p0 = P[(i - 1 + n) % n], p1 = P[i], p2 = P[(i + 1) % n], p3 = P[(i + 2) % n];
+  // trim sisi: hapus garis terpilih, lalu perpanjang/potong dua garis tetangga sampai bertemu
+  const d1x = p1.x - p0.x, d1y = p1.y - p0.y, d2x = p3.x - p2.x, d2y = p3.y - p2.y, den = d1x * d2y - d1y * d2x;
+  let out;
+  if (Math.abs(den) > 1e-6 && n >= 4) {
+    const t = ((p2.x - p0.x) * d2y - (p2.y - p0.y) * d2x) / den, X = { x: p0.x + d1x * t, y: p0.y + d1y * t };
+    out = []; P.forEach((q, k) => { if (k === i) out.push(X); else if (k !== (i + 1) % n) out.push({ x: q.x, y: q.y }); });
+  } else if (n >= 5) { out = P.filter((_, k) => k !== i && k !== (i + 1) % n).map(q => ({ x: q.x, y: q.y })); }
+  else { showToast("⚠️ Trim tidak mungkin: sisa titik kurang dari 3."); return; }
+  chApplyEdit(out, "✂ Garis di-trim: dua garis tetangga disambung di titik potongnya.");
+}
+
 let chDragState = null;
-function chPointerDown(wPos) {
+function chPointerDown(wPos, multiKey) {
   if (!state || state.shape !== "custom" || !chPolyValid(customChassisPoly) || wallDrawActive || layers.cleanBlueprint) return false;
-  const tol = 13 / Math.max(0.3, view.zoom), P = customChassisPoly, n = P.length;
+  const tol = 13 / Math.max(0.3, view.zoom), P = customChassisPoly, n = P.length, multi = multiKey || chMulti;
   let best = -1, bd = tol;
   P.forEach((q, i) => { const d = Math.hypot(q.x - wPos.x, q.y - wPos.y); if (d < bd) { bd = d; best = i; } });
+  let hitSeg = -1;
   if (best < 0) {
     let mi = -1; bd = tol * 0.8;
     for (let i = 0; i < n; i++) { const a = P[i], b = P[(i + 1) % n], d = Math.hypot((a.x + b.x) / 2 - wPos.x, (a.y + b.y) / 2 - wPos.y); if (d < bd && Math.hypot(a.x - b.x, a.y - b.y) > 4) { bd = d; mi = i; } }
-    if (mi < 0) return false;
-    pushUndoSnapshot();
-    const a = P[mi], b = P[(mi + 1) % n];
-    P.splice(mi + 1, 0, { x: +((a.x + b.x) / 2).toFixed(3), y: +((a.y + b.y) / 2).toFixed(3) });
-    best = mi + 1;
-  } else pushUndoSnapshot();
+    if (mi >= 0 && !multi) {   // titik tengah sisi = sisip titik baru
+      pushUndoSnapshot();
+      const a = P[mi], b = P[(mi + 1) % n];
+      P.splice(mi + 1, 0, { x: +((a.x + b.x) / 2).toFixed(3), y: +((a.y + b.y) / 2).toFixed(3) });
+      best = mi + 1; chSel = new Set([best]);
+    } else {
+      // ketuk garis = pilih garis (kedua ujungnya)
+      bd = tol * 0.7;
+      for (let i = 0; i < n; i++) {
+        const a = P[i], b = P[(i + 1) % n], dx = b.x - a.x, dy = b.y - a.y, l2 = dx * dx + dy * dy; if (l2 < 1e-6) continue;
+        const t = Math.max(0, Math.min(1, ((wPos.x - a.x) * dx + (wPos.y - a.y) * dy) / l2)), d = Math.hypot(a.x + dx * t - wPos.x, a.y + dy * t - wPos.y);
+        if (d < bd) { bd = d; hitSeg = i; }
+      }
+      if (hitSeg < 0) return false;
+    }
+  }
   closeWallEditPopup(); hideCtxBar();
-  chSelPt = best; chDragState = { moved: false };
+  if (hitSeg >= 0) {
+    const j = (hitSeg + 1) % n, both = chSel.has(hitSeg) && chSel.has(j);
+    if (multi) { if (both) { chSel.delete(hitSeg); chSel.delete(j); } else { chSel.add(hitSeg); chSel.add(j); } }
+    else if (!both) chSel = new Set([hitSeg, j]);
+    chSelPt = hitSeg; best = hitSeg;
+  } else if (best >= 0 && chSel.has(best) === false || (best >= 0 && multi)) {
+    if (multi) { if (chSel.has(best) && chSel.size) chSel.delete(best); else chSel.add(best); }
+    else chSel = new Set([best]);
+    chSelPt = best;
+  } else if (best >= 0) { chSelPt = best; }
+  if (!multi || chSel.has(best)) {   // seret titik/garis terpilih (satu atau banyak)
+    pushUndoSnapshot();
+    const idx = chSel.has(best) ? [...chSel] : [best];
+    chDragState = { moved: false, ref: best, start: { x: P[best].x, y: P[best].y }, base: idx.map(i => ({ i, x: P[i].x, y: P[i].y })) };
+  }
   chRefreshPointUI(); renderCAD();
   return true;
 }
 function chPointerMove(wPos, free) {
   if (!chDragState || !chPolyValid(customChassisPoly)) return;
-  const P = customChassisPoly, n = P.length;
+  const P = customChassisPoly, n = P.length, ref = chDragState.ref, single = chDragState.base.length === 1;
   let x = wPos.x, y = wPos.y;
   if (!free) {
     x = Math.round(x * 2) / 2; y = Math.round(y * 2) / 2;
-    const tol = 5 / Math.max(0.3, view.zoom);
-    [P[(chSelPt - 1 + n) % n], P[(chSelPt + 1) % n]].forEach(q => { if (Math.abs(q.x - wPos.x) < tol) x = q.x; if (Math.abs(q.y - wPos.y) < tol) y = q.y; });
+    if (single) { const tol = 5 / Math.max(0.3, view.zoom); [P[(ref - 1 + n) % n], P[(ref + 1) % n]].forEach(q => { if (Math.abs(q.x - wPos.x) < tol) x = q.x; if (Math.abs(q.y - wPos.y) < tol) y = q.y; }); }
   }
-  P[chSelPt] = { x: +x.toFixed(3), y: +y.toFixed(3) };
+  const dx = x - chDragState.start.x, dy = y - chDragState.start.y;
+  chDragState.base.forEach(b => { P[b.i] = { x: +(b.x + dx).toFixed(3), y: +(b.y + dy).toFixed(3) }; });
   chDragState.moved = true;
   chSyncSizeInputs(); readInputs(); computeGeometry(); chRefreshPointUI(); renderCAD();
 }
@@ -4016,14 +4134,19 @@ function drawCustomChassisOverlay() {
   if (!state || !ctx) return;
   const z = Math.max(0.2, view.zoom);
   if (chDrawActive) {
-    const pts = wallDraftPoints, pv = [...pts, wallCursor];
+    const pts = wallDraftPoints, pv = [...pts, wallCursor], mmv = chMirrorMode();
     ctx.save();
     ctx.lineJoin = "round";
+    if (mmv !== "none" && pv.length >= 2) {   // pratinjau hasil mirror
+      const full = chMirrorOutline(pv, mmv);
+      ctx.beginPath(); ctx.moveTo(full[0].x, full[0].y); for (let i = 1; i < full.length; i++) ctx.lineTo(full[i].x, full[i].y); ctx.closePath();
+      ctx.fillStyle = "rgba(167,139,250,0.12)"; ctx.fill(); ctx.strokeStyle = "rgba(167,139,250,0.85)"; ctx.lineWidth = 1.6 / z; ctx.setLineDash([5 / z, 3 / z]); ctx.stroke(); ctx.setLineDash([]);
+    }
     if (pv.length >= 2) {
       ctx.beginPath(); ctx.moveTo(pv[0].x, pv[0].y); for (let i = 1; i < pv.length; i++) ctx.lineTo(pv[i].x, pv[i].y);
       ctx.strokeStyle = "#f472b6"; ctx.lineWidth = 2 / z; ctx.setLineDash([]); ctx.stroke();
     }
-    if (pts.length >= 3) {
+    if (pts.length >= 3 && mmv === "none") {
       ctx.beginPath(); ctx.moveTo(wallCursor.x, wallCursor.y); ctx.lineTo(pts[0].x, pts[0].y);
       ctx.strokeStyle = "rgba(244,114,182,0.55)"; ctx.lineWidth = 1.2 / z; ctx.setLineDash([4 / z, 3 / z]); ctx.stroke(); ctx.setLineDash([]);
       ctx.beginPath(); ctx.moveTo(pts[0].x, pts[0].y); pts.forEach(q => ctx.lineTo(q.x, q.y)); ctx.lineTo(wallCursor.x, wallCursor.y); ctx.closePath();
@@ -4046,10 +4169,15 @@ function drawCustomChassisOverlay() {
     const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
     ctx.beginPath(); ctx.arc(mx, my, 3 / z, 0, Math.PI * 2); ctx.fillStyle = "rgba(251,191,36,0.35)"; ctx.fill();
   }
+  for (let i = 0; i < n; i++) {   // garis terpilih (kedua ujungnya terpilih)
+    const j = (i + 1) % n; if (!(chSel.has(i) && chSel.has(j))) continue;
+    ctx.beginPath(); ctx.moveTo(P[i].x, P[i].y); ctx.lineTo(P[j].x, P[j].y); ctx.strokeStyle = "#22d3ee"; ctx.lineWidth = 3 / z; ctx.stroke();
+  }
   P.forEach((q, i) => {
-    ctx.beginPath(); ctx.arc(q.x, q.y, (i === chSelPt ? 6 : 4.5) / z, 0, Math.PI * 2);
-    ctx.fillStyle = i === chSelPt ? "#fbbf24" : "#0f172a"; ctx.fill();
-    ctx.lineWidth = 1.6 / z; ctx.strokeStyle = "#fbbf24"; ctx.stroke();
+    const sel = chSel.has(i), cur = i === chSelPt;
+    ctx.beginPath(); ctx.arc(q.x, q.y, (cur ? 6 : 4.5) / z, 0, Math.PI * 2);
+    ctx.fillStyle = sel ? "#22d3ee" : (cur ? "#fbbf24" : "#0f172a"); ctx.fill();
+    ctx.lineWidth = 1.6 / z; ctx.strokeStyle = sel ? "#0e7490" : "#fbbf24"; ctx.stroke();
   });
   ctx.restore();
 }
