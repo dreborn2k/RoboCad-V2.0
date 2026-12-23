@@ -1,0 +1,725 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0,maximum-scale=1.0,user-scalable=no">
+<meta name="theme-color" content="#0B0F19">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="RoboCAD">
+<link rel="manifest" href="./manifest.json">
+<title>RoboCAD Design — By DmarchX Robotic</title>
+<link rel="stylesheet" href="css/index.css">
+</head>
+<body>
+<input type="file" id="openDesignFileInput" accept=".json,.robocad.json" style="display:none;" onchange="handleFileImport(event)">
+<input type="file" id="importChassisDxfInput" accept=".dxf" style="display:none;" onchange="handleChassisDxfImport(event)">
+<header>
+  <div class="header-left">
+    <div class="brand">
+      <span class="brand-badge">CAD</span>
+      <div class="brand-text-group">
+        <span class="brand-title">RoboCAD</span>
+        <span class="brand-sub">By DmarchX Robotic</span>
+      </div>
+    </div>
+    <select id="presetSelect" class="preset-select" onchange="applyPreset(this.value)" title="Pilih Preset Sasis Robot">
+      <option value="sumo_10x10">🛡️ Sumo 10×10cm</option>
+      <option value="soccer_4wd" selected>⚽ Soccer 4WD</option>
+      <option value="soccer_2wd">⚽ Soccer 2WD</option>
+      <option value="lf_pid">〰️ Line Follower PID</option>
+      <option value="custom">✏️ Custom / Tersimpan</option>
+    </select>
+    <span class="project-tag" id="projectNameBadge" title="Nama Desain Aktif">Soccer_4WD_Default</span>
+  </div>
+  <div class="header-right">
+    <div class="dropdown-wrap">
+      <button type="button" class="btn btn-primary" onclick="toggleDropdown('fileMenu',event)">📁 File ▾</button>
+      <div class="dropdown-menu" id="fileMenu">
+        <button type="button" class="drop-item" onclick="closeDropdowns();newDesign()">＋ NEW — Desain Kosong</button>
+        <button type="button" class="drop-item" onclick="closeDropdowns();openProjectModal()">📂 Open Desain...</button>
+        <button type="button" class="drop-item" onclick="closeDropdowns();openCloudModal('open')">☁️ Open from Cloud</button>
+        <button type="button" class="drop-item" onclick="closeDropdowns();openSaveAsModal()">💾 Save As (Lokal / JSON)...</button>
+        <button type="button" class="drop-item" onclick="closeDropdowns();openCloudModal('save')">☁️ Save to Cloud (Save/)</button>
+        <div class="drop-sep"></div>
+        <button type="button" class="drop-item" onclick="closeDropdowns();openCuttingListModal()" style="color:#38bdf8;">✂️ Cutting List &amp; Sambungan</button>
+        <button type="button" class="drop-item" onclick="closeDropdowns();openBomModal()">📋 Daftar Material &amp; BOM</button>
+        <button type="button" class="drop-item" onclick="closeDropdowns();openFastenerModal()">🔩 Daftar Baut &amp; Checklist Rakit</button>
+        <button type="button" class="drop-item" onclick="closeDropdowns();exportDXF()">📐 Export DXF R12 (mm)</button>
+        <button type="button" class="drop-item" onclick="closeDropdowns();openNestModal()">🧩 Nesting Lembar &amp; Estimasi Potong</button>
+        <button type="button" class="drop-item" onclick="closeDropdowns();openKerfModal()">🔧 Kerf Potong &amp; Lembar Uji Sambungan</button>
+        <button type="button" class="drop-item" onclick="closeDropdowns();exportSVG1to1()">🖨️ Export SVG Skala 1:1</button>
+        <div class="drop-sep"></div>
+        <button type="button" class="drop-item" onclick="closeDropdowns();openDesignCheckModal()">🩺 Check Design (Analisa)</button>
+        <button type="button" class="drop-item" onclick="closeDropdowns();exportDesignReport()">📄 Export Report Analisa (HTML/PDF)</button>
+        <button type="button" class="drop-item" onclick="closeDropdowns();openHelpModal()">❓ Panduan &amp; Shortcut</button>
+        <a href="https://wa.me/628551291055?text=Halo%20DmarchX%20Robotic%2C%20saya%20ingin%20bertanya%20tentang%20RoboCAD%20Design" target="_blank" rel="noopener noreferrer" class="drop-item" style="color:#34d399;">💬 WhatsApp DmarchX</a>
+      </div>
+    </div>
+  </div>
+</header>
+
+<div class="workspace">
+  <aside class="panel-settings" id="panelSettings">
+    <div class="drawer-handle-bar" onclick="toggleMobileSheetCollapse()">
+      <span class="drawer-label" id="drawerActiveCatTitle">📐 Dimensi &amp; Bentuk Plat</span>
+      <div class="drawer-pill-grip"></div>
+      <button type="button" class="drawer-toggle-btn" id="drawerModeText">Tutup ▼</button>
+    </div>
+    <div class="sub-pill-strip" id="subPillStrip"></div>
+    <div class="nav-tabs">
+      <button type="button" class="nav-tab active" id="navTab_sasis" onclick="switchMainTab('sasis')">📐 Sasis</button>
+      <button type="button" class="nav-tab" id="navTab_penggerak" onclick="switchMainTab('penggerak')">⚙️ Motor</button>
+      <button type="button" class="nav-tab" id="navTab_elektronik" onclick="switchMainTab('elektronik')">🔋 Daya</button>
+      <button type="button" class="nav-tab" id="navTab_layout" onclick="switchMainTab('layout')">🎛️ Layout</button>
+    </div>
+    <div class="tab-scroll">
+      <!-- TAB 1: SASIS & MODUL LOMBA -->
+      <div class="tab-pane active" id="pane_sasis">
+        <div class="section-box mobile-sub-active" data-sub-label="Dimensi & Bentuk">
+          <div class="section-title"><span>Dimensi &amp; Bentuk Plat</span></div>
+          <div class="grid-2">
+            <div class="field"><label>Kategori Lomba</label><select id="robotRole" onchange="onRoleSelect()"><option value="soccer" selected>⚽ Soccer Bot</option><option value="line_follower">〰️ Line Follower</option><option value="sumo">🛡️ Sumo Bot</option></select></div>
+            <div class="field"><label>Bentuk Sasis</label><select id="chassisShape" onchange="onShapeSelect()"><option value="square">Persegi Siku (90°)</option><option value="chamfer" selected>Persegi Chamfer</option><option value="rounded">Rounded Fillet</option><option value="oval">Oval / Aerodinamis</option><option value="tapered">Tapered Depan</option><option value="lf_tbone">〰️ T-Bone / Neck LF</option></select></div>
+          </div>
+          <div class="grid-2">
+            <div class="field"><label id="lblChassisLength">Panjang Sasis (mm)</label><input type="number" id="chassisLength" value="175" min="60" max="400" step="1" data-step="5" oninput="onParamChange()"></div>
+            <div class="field"><label id="lblChassisWidth">Lebar Sasis (mm)</label><input type="number" id="chassisWidth" value="165" min="60" max="400" step="1" data-step="5" oninput="onParamChange()"></div>
+          </div>
+          <div class="grid-2">
+            <div class="field"><label>Tebal Plat (mm)</label><select id="chassisThickness" onchange="onParamChange()"><option value="1.6">1.6 mm (FR4 PCB)</option><option value="2.0">2.0 mm (Alu/Akrilik)</option><option value="3.0" selected>3.0 mm (Akrilik/G10)</option><option value="4.0">4.0 mm (Polycarb)</option><option value="5.0">5.0 mm (Heavy)</option></select></div>
+            <div class="field"><label>Radius Sudut</label><input type="number" id="cornerRadius" value="12" min="0" max="45" step="1" data-step="2" oninput="onParamChange()"></div>
+          </div>
+          <div class="field" id="taperRow" style="display:none;"><label>Rasio Lebar Depan <span class="val" id="taperVal">50%</span></label><input type="range" id="frontTaperRatio" min="30" max="90" value="50" oninput="onParamChange()"></div>
+          <label class="check-row"><input type="checkbox" id="stackedChassis" onchange="onParamChange()">Sasis Tumpuk (2-Deck Upper Plate + 4× Spacer M3)</label>
+          <div id="stackedOptsBox" style="display:none;flex-direction:column;gap:6px;">
+            <div class="grid-2">
+              <div class="field"><label>Tinggi Spacer (mm)</label><input type="number" id="spacerHeight" value="25" min="10" max="80" step="1" data-step="2" oninput="onParamChange()"></div>
+              <div class="field"><label>Lubang Spacer</label><select id="spacerHoleDia" onchange="onParamChange()"><option value="2.5">M2.5 (Ø2.6 mm)</option><option value="3.2" selected>M3 (Ø3.2 mm)</option><option value="4.2">M4 (Ø4.2 mm)</option></select></div>
+            </div>
+            <div class="field"><label>Mode Posisi Titik Spacer</label><select id="spacerPosMode" onchange="onParamChange()"><option value="auto_safe" selected>🛡️ Otomatis (Hindari Coakan Roda)</option><option value="manual_inset">📏 Manual (Jarak dari Tepi X &amp; Y)</option><option value="manual_coords">🎯 Manual 4 Titik (Koordinat X, Y)</option></select></div>
+            <div id="spacerManualInsetBox" class="grid-2" style="display:none;">
+              <div class="field"><label>Jarak Tepi X (mm)</label><input type="number" id="spacerInsetX" value="28" min="5" max="150" step="0.5" oninput="onParamChange()"></div>
+              <div class="field"><label>Jarak Tepi Y (mm)</label><input type="number" id="spacerInsetY" value="10" min="5" max="150" step="0.5" oninput="onParamChange()"></div>
+            </div>
+            <div id="spacerManualCoordsBox" style="display:none;flex-direction:column;gap:5px;padding:6px;background:rgba(9,13,22,0.55);border:1px solid var(--border);border-radius:6px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;"><span style="font-size:10px;font-weight:700;color:var(--text-muted);">Koordinat 4 Spacer (mm)</span><button type="button" class="btn" style="height:22px;font-size:9.5px;padding:0 6px;" onclick="copyAutoSpacerToManualCoords()">📋 Ambil Posisi Aman</button></div>
+              <div class="grid-2">
+                <div class="field"><label>1. Blkg-Kiri (X / Y)</label><div style="display:grid;grid-template-columns:1fr 1fr;gap:4px;"><input type="number" id="sp1X" value="-54" step="0.5" oninput="onSpacerCoordInput()"><input type="number" id="sp1Y" value="-76" step="0.5" oninput="onSpacerCoordInput()"></div></div>
+                <div class="field"><label>2. Blkg-Kanan (X / Y)</label><div style="display:grid;grid-template-columns:1fr 1fr;gap:4px;"><input type="number" id="sp2X" value="54" step="0.5" oninput="onSpacerCoordInput()"><input type="number" id="sp2Y" value="-76" step="0.5" oninput="onSpacerCoordInput()"></div></div>
+              </div>
+              <div class="grid-2">
+                <div class="field"><label>3. Dpn-Kanan (X / Y)</label><div style="display:grid;grid-template-columns:1fr 1fr;gap:4px;"><input type="number" id="sp3X" value="54" step="0.5" oninput="onSpacerCoordInput()"><input type="number" id="sp3Y" value="76" step="0.5" oninput="onSpacerCoordInput()"></div></div>
+                <div class="field"><label>4. Dpn-Kiri (X / Y)</label><div style="display:grid;grid-template-columns:1fr 1fr;gap:4px;"><input type="number" id="sp4X" value="-54" step="0.5" oninput="onSpacerCoordInput()"><input type="number" id="sp4Y" value="76" step="0.5" oninput="onSpacerCoordInput()"></div></div>
+              </div>
+            </div>
+          </div>
+          <label class="check-row"><input type="checkbox" id="engraveFrontMark" checked onchange="onParamChange()">Ukiran Tanda Depan (▲ FRONT) pada Layer ENGRAVE</label>
+          <label class="check-row"><input type="checkbox" id="assyMarks" checked onchange="onParamChange()">Label Pasangan Rakitan (A1, A1U, AT, #1) pada Layer ASSY_MARK</label>
+        </div>
+
+        <div class="section-box" data-sub-label="Vertical Wall">
+          <div class="section-title"><span>🧱 Vertical Wall — D-Pad Presisi</span><button type="button" class="btn" style="height:22px;font-size:9.5px;padding:0 6px;color:#38bdf8;" onclick="openCuttingListModal()">✂️ Cutting List</button></div>
+          <div class="field">
+            <label>Posisi Dinding thd Garis Sasis</label>
+            <input type="hidden" id="wallAlign" value="center">
+            <div class="align-seg-group">
+              <button type="button" class="align-seg-btn" id="btnWallAlign_left" onclick="setWallAlignment('left')">◀ Rata Kiri</button>
+              <button type="button" class="align-seg-btn active" id="btnWallAlign_center" onclick="setWallAlignment('center')">◆ Tengah</button>
+              <button type="button" class="align-seg-btn" id="btnWallAlign_right" onclick="setWallAlignment('right')">Rata Kanan ▶</button>
+            </div>
+          </div>
+          <div class="grid-2">
+            <div class="field"><label>Ketebalan Dinding (mm)</label><input id="wallThickness" type="number" value="3" min="1" max="10" step="0.1" oninput="updateSelectedWallAppearance()"></div>
+            <div class="field"><label>Clearance Slot (mm)</label><input id="wallClearance" type="number" value="0.2" min="0" max="1" step="0.05" oninput="updateSelectedWallAppearance()"></div>
+          </div>
+          <div class="grid-2">
+            <div class="field"><label>Tinggi Dinding (mm)</label><input id="wallHeight" type="number" value="25" min="6" max="120" step="1" onchange="onWallParamChange()"></div>
+            <div class="field"><label>Sambungan Deck</label><select id="wallJointType" onchange="onWallParamChange()"><option value="tslot" selected>🔩 T-Slot + Mortise</option><option value="tab">🔗 Tab &amp; Slot Standar</option></select></div>
+          </div>
+          <div class="grid-2">
+            <div class="field"><label>Sambungan Antar Dinding</label><select id="wallCornerJoint" onchange="onWallParamChange()"><option value="tslot_corner" selected>🔩 T-Slot Sudut 45°/90° (M3)</option><option value="finger_joint">🧩 Finger Joint (Box)</option><option value="butt_joint">📐 Butt Joint (Lem)</option></select></div>
+            <div class="field"><label>Material</label><select id="wallMaterial" onchange="onWallMaterialChange()"><option value="acrylic">Akrilik</option><option value="plywood">Plywood</option><option value="3dprint">3D Print</option></select></div>
+          </div>
+          <div class="grid-2">
+            <div class="field"><label>Warna Dinding</label><div class="color-picker-row"><div class="color-swatch-strip"><button type="button" class="wall-swatch active" style="background:#10b981" onclick="setWallColor('#10b981',this)" title="Hijau Emerald"></button><button type="button" class="wall-swatch" style="background:#38bdf8" onclick="setWallColor('#38bdf8',this)" title="Biru Cyan"></button><button type="button" class="wall-swatch" style="background:#ef4444" onclick="setWallColor('#ef4444',this)" title="Merah"></button><button type="button" class="wall-swatch" style="background:#f59e0b" onclick="setWallColor('#f59e0b',this)" title="Oranye Amber"></button><button type="button" class="wall-swatch" style="background:#e2e8f0" onclick="setWallColor('#e2e8f0',this)" title="Putih / Bening"></button><button type="button" class="wall-swatch" style="background:#1e293b" onclick="setWallColor('#1e293b',this)" title="Hitam Smoke"></button></div><input type="color" id="wallColor" class="wall-color-input" value="#10b981" oninput="onWallColorPicker(this.value)" title="Pilih Warna Kustom Dinding"></div></div>
+            <div class="field"><label>Step Grid D-Pad (mm)</label><select id="wallGridStep" onchange="syncWallJoyStep(this.value)"><option value="0.5">0.5 mm</option><option value="1">1.0 mm</option><option value="2">2.0 mm</option><option value="5" selected>5.0 mm</option><option value="10">10.0 mm</option></select></div>
+          </div>
+          <div class="grid-2">
+            <button type="button" class="btn btn-primary" id="wallDrawBtn" onclick="startWallDraw()">＋ Gambar Dinding</button>
+            <button type="button" class="btn btn-success" id="wallFinishBtn" onclick="finishWallDraw()" disabled>✓ Build Dinding</button>
+          </div>
+          <div class="grid-2">
+            <button type="button" class="btn" id="wallUndoBtn" onclick="undoWallPoint()" disabled>↶ Hapus Titik</button>
+            <button type="button" class="btn" id="wallCancelBtn" onclick="cancelWallDraw()" disabled>Batal</button>
+          </div>
+          <div class="field"><label>Daftar Dinding</label><select id="wallSelect" onchange="selectWall(this.value)"><option value="">Belum ada dinding</option></select></div>
+          <div class="grid-2">
+            <button type="button" class="btn" onclick="deleteSelectedWall()">Hapus Dinding</button>
+            <button type="button" class="btn" onclick="toggleWallVisibility()">Tampilkan/Sembunyikan</button>
+          </div>
+          <div class="spec-box" id="wallStatus">Mode gambar nonaktif. Klik "＋ Gambar Dinding" untuk memunculkan D-Pad presisi, atau klik dinding di kanvas untuk mengeditnya.</div>
+        </div>
+
+        <div class="section-box" data-sub-label="Weight & Slot">
+          <div class="section-title"><span>Weight Reduction &amp; Slot Kabel</span></div>
+          <div class="field"><label>Pola Pengurang Berat</label><select id="weightPattern" onchange="onParamChange()"><option value="none">None (Plat Penuh Tanpa Lubang)</option><option value="hexagon" selected>Hexagon (Sarang Lebah)</option><option value="octagon">Octagon (Segi Delapan)</option><option value="rounded_slot">Rounded Slot (Kapsul)</option></select></div>
+          <div class="grid-2" id="weightGridRow">
+            <div class="field"><label>Baris (Rows)</label><input type="number" id="weightRows" value="3" min="1" max="8" step="1" oninput="onParamChange()"></div>
+            <div class="field"><label>Kolom (Cols)</label><input type="number" id="weightCols" value="2" min="1" max="6" step="1" oninput="onParamChange()"></div>
+          </div>
+          <label class="check-row"><input type="checkbox" id="zipTieSlots" checked onchange="onParamChange()">Lubang Kabel Tis (Zip-Tie Slots 3×8 mm)</label>
+        </div>
+
+        <div class="section-box" data-sub-label="Modul Lomba">
+          <div class="section-title"><span>Modul Lomba</span></div>
+          <div id="roleSoccerBox" class="field" style="gap:8px;">
+            <div class="grid-2">
+              <div class="field"><label>Bentuk Cekungan Bola</label><select id="pocketShape" onchange="onParamChange()"><option value="semicircle" selected>🌗 Setengah Lingkaran</option><option value="rectangle">⬜ Kotak (Persegi)</option></select></div>
+              <div class="field"><label>Diameter Bola</label><select id="ballDia" onchange="onParamChange()"><option value="42.7" selected>42.7 mm (Golf)</option><option value="40.0">40.0 mm (Pingpong)</option><option value="65.0">65.0 mm (RoboCup)</option></select></div>
+            </div>
+            <div class="grid-2">
+              <div class="field"><label>Kedalaman Cekungan (mm)</label><input type="number" id="pocketDepth" value="18" min="5" max="45" data-step="2" oninput="onParamChange()"></div>
+              <div class="field"><label>Lebar Cekungan (mm)</label><input type="number" id="pocketWidth" value="50" min="35" max="90" data-step="2" oninput="onParamChange()"></div>
+            </div>
+          </div>
+
+          <div id="roleLfBox" class="field" style="display:none;gap:8px;">
+            <div class="grid-2">
+              <div class="field"><label>Bentuk Sensor Array</label><select id="sensorShape" onchange="onParamChange()"><option value="straight" selected>➖ Lurus (Straight Bar)</option><option value="curved">🌙 Melengkung (Curved Arc)</option></select></div>
+              <div class="field"><label>Kanal Sensor IR</label><select id="sensorChannels" onchange="onParamChange()"><option value="5">5 Channel</option><option value="8" selected>8 Channel</option><option value="12">12 Channel</option><option value="14">14 Channel</option><option value="16">16 Channel</option></select></div>
+            </div>
+            <div class="grid-2">
+              <div class="field"><label>Lebar Kepala Sensor (mm)</label><input type="number" id="sensorBarWidth" value="96" min="50" max="170" data-step="4" oninput="onParamChange()"></div>
+              <div class="field"><label>Panjang Kepala Sensor (mm)</label><input type="number" id="lfHeadDepth" value="18" min="12" max="36" data-step="2" oninput="onParamChange()"></div>
+            </div>
+            <div class="grid-2" id="lfTboneSpecRow">
+              <div class="field"><label>Panjang Body Blkg (mm)</label><input type="number" id="lfDeckLength" value="68" min="40" max="140" data-step="4" oninput="onParamChange()"></div>
+              <div class="field"><label>Panjang Leher (mm)</label><input type="number" id="sensorOverhang" value="62" min="25" max="140" data-step="4" oninput="onParamChange()"></div>
+            </div>
+            <div class="grid-2" id="lfNeckDimRow">
+              <div class="field"><label>Lebar Leher Truss (mm)</label><input type="number" id="lfNeckWidth" value="30" min="18" max="60" data-step="2" oninput="onParamChange()"></div>
+              <div class="field"><label>Total Panjang LF (Otomatis)</label><input type="text" id="lfTotalLengthReadout" value="148 mm" readonly style="color:#38bdf8;font-weight:700;font-family:var(--font-mono);"></div>
+            </div>
+            <div class="grid-2" id="lfCurveRow" style="display:none;">
+              <div class="field"><label>Derajat Kelengkungan <span class="val" id="sensorCurveDegVal">65°</span></label><input type="range" id="sensorCurveDeg" min="10" max="140" value="65" step="5" oninput="onParamChange()"></div>
+              <div class="field"><label>Arah Lengkung</label><select id="sensorCurveDir" onchange="onParamChange()"><option value="forward" selected>Cembung Depan (∩)</option><option value="backward">Cekung Belakang (∪)</option></select></div>
+            </div>
+            <div class="grid-3" id="lfNeckHolesRow1">
+              <div class="field"><label>Offset Y Lubang</label><input type="number" id="lfNeckHoleOffsetY" value="5" min="0" max="60" step="1" oninput="onParamChange()"></div>
+              <div class="field"><label>Jumlah Lubang</label><input type="number" id="lfNeckHoleCount" value="2" min="0" max="8" step="1" oninput="onParamChange()"></div>
+              <div class="field"><label>Panjang Lubang</label><input type="number" id="lfNeckHoleLen" value="14" min="4" max="50" step="1" oninput="onParamChange()"></div>
+            </div>
+            <div class="grid-2" id="lfNeckHolesRow2">
+              <div class="field"><label>Lebar Lubang Leher (mm)</label><input type="number" id="lfNeckHoleWidth" value="18" min="6" max="45" step="1" oninput="onParamChange()"></div>
+              <div class="field"><label>Jarak Antar Lubang (mm)</label><input type="number" id="lfNeckHoleGap" value="4" min="2" max="20" step="1" oninput="onParamChange()"></div>
+            </div>
+            <label class="check-row"><input type="checkbox" id="lfBallCaster" checked onchange="onParamChange()">Dudukan Ball Caster Depan (Auto-Sync Kelengkungan)</label>
+            <div id="lfCasterCustomBox" style="display:flex;flex-direction:column;gap:6px;padding:7px;background:rgba(9,13,22,0.55);border:1px solid var(--border);border-radius:6px;">
+              <div class="grid-2">
+                <div class="field"><label>Pola Baut Caster</label><select id="lfCasterPattern" onchange="onParamChange()"><option value="rect_4" selected>4 Baut Persegi (4×)</option><option value="side_2">2 Baut Samping (2× Kiri-Kanan)</option><option value="front_2">2 Baut Depan-Blkg (2× Vertikal)</option><option value="tri_3">3 Baut Segitiga (3×)</option></select></div>
+                <div class="field"><label>Offset Y dari Kepala (mm)</label><input type="number" id="lfCasterOffsetY" value="11" min="4" max="60" step="0.5" oninput="onParamChange()"></div>
+              </div>
+              <div class="grid-2">
+                <div class="field"><label>Jarak Baut X (Pitch X)</label><input type="number" id="lfCasterPitchX" value="15" min="6" max="40" step="0.5" oninput="onParamChange()"></div>
+                <div class="field" id="lfCasterPitchYField"><label>Jarak Baut Y (Pitch Y)</label><input type="number" id="lfCasterPitchY" value="15" min="6" max="40" step="0.5" oninput="onParamChange()"></div>
+              </div>
+              <div class="grid-2">
+                <div class="field"><label>Dia. Baut (mm)</label><input type="number" id="lfCasterBoltDia" value="3.0" min="1.5" max="5.0" step="0.1" oninput="onParamChange()"></div>
+                <div class="field"><label>Lubang Bola Tengah (mm)</label><input type="number" id="lfCasterCenterDia" value="8.0" min="0" max="24" step="0.5" oninput="onParamChange()"></div>
+              </div>
+              <div class="field"><label>Diameter Bola Caster (mm) <span style="opacity:.7">0 = otomatis sama dengan ground clearance</span></label><input type="number" id="lfCasterBallDia" value="0" min="0" max="40" step="0.5" oninput="onParamChange()"></div>
+              <div class="spec-box" id="lfCasterPosNote" style="font-size:10px;">Posisi Caster Y: +54.0 mm</div>
+            </div>
+          </div>
+
+          <div id="roleSumoBox" class="field" style="display:none;gap:8px;">
+            <div class="grid-3">
+              <div class="field"><label>Scoop (mm)</label><input type="number" id="scoopLength" value="16" min="5" max="45" data-step="2" oninput="onParamChange()"></div>
+              <div class="field"><label>Sensor ToF</label><select id="sumoSensors" onchange="onParamChange()"><option value="2">2 Sensor</option><option value="3">3 Sensor</option><option value="5" selected>5 Sensor</option></select></div>
+              <div class="field"><label>Sudut (°)</label><input type="number" id="sumoSideAngle" value="35" min="10" max="75" data-step="5" oninput="onParamChange()"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 2: PENGGERAK, DINAMO & BAN -->
+      <div class="tab-pane" id="pane_penggerak">
+        <div class="section-box mobile-sub-active" data-sub-label="Sistem Roda">
+          <div class="section-title"><span>Sistem Roda &amp; Coakan</span></div>
+          <div class="grid-2">
+            <div class="field"><label>Penggerak</label><select id="driveType" onchange="onParamChange()"><option value="2wd_rear">2WD Belakang</option><option value="2wd_mid">2WD Tengah (Pivot)</option><option value="4wd" selected>4WD Skid-Steer</option></select></div>
+            <div class="field"><label>Posisi Roda</label><select id="wheelMountPos" onchange="onParamChange()"><option value="inboard" selected>Inboard (Coakan)</option><option value="outboard">Outboard (Luar)</option></select></div>
+          </div>
+          <div id="wcBox2wd" style="display:none;flex-direction:column;gap:6px;">
+            <label class="check-row"><input type="checkbox" id="wcEnable" onchange="onParamChange()">Wheel Caster (2WD): Lubang Braket &amp; Coakan Bola</label>
+            <div id="wcCustomBox" style="display:none;flex-direction:column;gap:6px;padding:7px;background:rgba(9,13,22,0.55);border:1px solid var(--border);border-radius:6px;">
+              <div class="grid-2">
+                <div class="field"><label>Sisi Caster</label><select id="wcEnd" onchange="onParamChange()"><option value="auto" selected>Otomatis (berlawanan as)</option><option value="front">Depan</option><option value="rear">Belakang</option><option value="both">Depan &amp; Belakang</option></select></div>
+                <div class="field"><label>Jarak dari Tepi (mm)</label><input type="number" id="wcOffset" value="22" min="6" max="120" step="0.5" oninput="onParamChange()"></div>
+              </div>
+              <div class="grid-2">
+                <div class="field"><label>Pola Baut Caster</label><select id="wcPattern" onchange="onParamChange()"><option value="rect_4" selected>4 Baut Persegi (4×)</option><option value="side_2">2 Baut Samping (2× Kiri-Kanan)</option><option value="front_2">2 Baut Depan-Blkg (2× Vertikal)</option><option value="tri_3">3 Baut Segitiga (3×)</option></select></div>
+                <div class="field"><label>Dia. Baut (mm)</label><input type="number" id="wcBoltDia" value="3.0" min="1.5" max="5.0" step="0.1" oninput="onParamChange()"></div>
+              </div>
+              <div class="grid-2">
+                <div class="field"><label>Jarak Baut X (Pitch X)</label><input type="number" id="wcPitchX" value="15" min="6" max="40" step="0.5" oninput="onParamChange()"></div>
+                <div class="field" id="wcPitchYField"><label>Jarak Baut Y (Pitch Y)</label><input type="number" id="wcPitchY" value="15" min="6" max="40" step="0.5" oninput="onParamChange()"></div>
+              </div>
+              <div class="field"><label>Diameter Coakan / Lubang Bola Tengah (mm)</label><input type="number" id="wcCenterDia" value="8.0" min="0" max="40" step="0.5" oninput="onParamChange()"></div>
+              <div class="field"><label>Diameter Bola Caster (mm) <span style="opacity:.7">0 = otomatis sama dengan ground clearance</span></label><input type="number" id="wcBallDia" value="0" min="0" max="40" step="0.5" oninput="onParamChange()"></div>
+              <div class="spec-box" id="wcPosNote" style="font-size:10px;">Posisi caster</div>
+            </div>
+          </div>
+          <div class="grid-2">
+            <div class="field" id="clearanceRow"><label>Clearance Ban <span class="val" id="clearanceVal">3.0 mm</span></label><input type="range" id="wheelClearance" min="1.5" max="10" step="0.5" value="3.0" oninput="onParamChange()"></div>
+            <div class="field"><label>Dogbone CNC</label><select id="endmillDia" onchange="onParamChange()"><option value="0">0 mm (Tanpa)</option><option value="1.5">1.5 mm</option><option value="2.0" selected>2.0 mm</option><option value="3.175">3.175 mm</option></select></div>
+          </div>
+        </div>
+
+        <div class="section-box" data-sub-label="Dinamo & Gearbox">
+          <div class="section-title"><span>Dinamo / Gearbox (1:1)</span></div>
+          <div class="field"><label>Model Dinamo</label><select id="motorPreset" onchange="onMotorSelect()"><option value="n20">N20 Micro Metal (24×12×10 mm)</option><option value="ga12_enc">GA12-N20 Encoder (32×12×10 mm)</option><option value="jga25_370" selected>JGA25-370 DC Gearmotor (52×25×25 mm)</option><option value="jgb37_520">JGB37-520 High Torque (65×37×37 mm)</option><option value="tt_motor_lurus">TT Kuning Lurus (18.5×65.3×22.4 mm)</option><option value="tt_motor_siku">TT Kuning Siku 90° (45.1×42×22.8 mm)</option><option value="tt_motor_vertikal">TT Kuning Vertikal (3 Braket: 1 As+Baut, 2 Polos)</option><option value="custom_motor">Custom Motor (Input Manual)</option></select></div>
+          <div class="field" id="motorFlipRow"><label>Orientasi Flip Gearbox</label><select id="motorFlipY" onchange="onParamChange()"><option value="normal" selected>⬆️ Normal (Menghadap Depan)</option><option value="flip_all">⬇️ Flip Vertikal (Menghadap Belakang)</option><option value="back_to_back">↕️ 4WD Saling Membelakangi</option></select></div>
+          <div class="field" id="ttVertBaseRow" style="display:none;"><label>Dasar TT Vertikal di Deck</label><select id="ttVertBase" onchange="onParamChange()"><option value="body" selected>Ujung badan gearbox (11,5 mm dari as)</option><option value="tab">Ujung tab (16,5 mm dari as)</option></select></div>
+          <div class="field" id="ttNotchClearRow" style="display:none;"><label>Clearance Coakan Gearbox TT di Deck (mm)</label><input type="number" id="ttNotchClear" value="0.4" min="0" max="3" step="0.1" data-step="0.1" oninput="onParamChange()"></div>
+          <div class="field" id="motorWallRotRow" style="display:none;"><label>Orientasi Pola Lubang Baut di Dinding</label><select id="motorWallRot" onchange="onParamChange()"><option value="0" selected>Standar (baut arah jam 9 &amp; 3)</option><option value="90">Diputar 90° (jam 12 &amp; 6 untuk JGA)</option></select></div>
+          <div class="field" id="axleHoleClearRow" style="display:none;"><label>Kelonggaran Lubang As Gearbox di Dinding (mm)</label><input type="number" id="axleHoleClear" value="2" min="0" max="6" step="0.1" data-step="0.5" oninput="onParamChange()"></div>
+          <div class="spec-box" id="motorSpecBox">Fisik: 52×25×25 mm | Shaft: Ø4mm</div>
+          <div id="customMotorBox" class="grid-3" style="display:none;">
+            <div class="field"><label>Panjang</label><input type="number" id="custMotorL" value="48" min="15" max="120" oninput="onParamChange()"></div>
+            <div class="field"><label>Lebar</label><input type="number" id="custMotorW" value="24" min="8" max="60" oninput="onParamChange()"></div>
+            <div class="field"><label>Shaft</label><input type="number" id="custMotorShaft" value="4" min="1.5" max="12" step="0.5" oninput="onParamChange()"></div>
+          </div>
+          <div class="grid-3">
+            <div class="field"><label>RPM</label><input type="number" id="motorRpm" value="800" min="100" max="3000" step="20" data-step="50" oninput="onParamChange()"></div>
+            <div class="field"><label>Volt</label><select id="motorRatedV" onchange="onParamChange()"><option value="3">3V DC</option><option value="6">6V DC</option><option value="12" selected>12V DC</option></select></div>
+            <div class="field"><label>Gear Ratio</label><input type="number" id="extGearRatio" value="1.0" min="0.2" max="10" step="0.1" oninput="onParamChange()"></div>
+          </div>
+          <div class="field" title="Arus stall per dinamo pada tegangan Volt di atas. 0 = pakai estimasi tipikal tipe dinamo."><label>Arus Stall per Dinamo (A, 0 = estimasi)</label><input type="number" id="stallOverrideA" value="0" min="0" max="40" step="0.1" oninput="onParamChange()"></div>
+        </div>
+
+        <div class="section-box" data-sub-label="Ban & Formula">
+          <div class="section-title"><span>Ban &amp; Rekomendasi Formula</span></div>
+          <div class="field"><label>Preset Ukuran Ban</label><select id="tirePreset" onchange="onTirePresetSelect()"><option value="custom_tire">✏️ Custom Diameter &amp; Lebar</option><option value="mini_silicone">Ban Silikon Mini Sumo (Ø32×15 mm)</option><option value="lf_foam">Ban Busa Line Follower (Ø34×22 mm)</option><option value="omni_48" selected>Omni Wheel 48mm (Ø48×19 mm)</option><option value="omni_58">Omni Wheel 58mm (Ø58×26 mm)</option><option value="yellow_tt">Ban Karet TT Kuning (Ø65×26 mm)</option></select></div>
+          <div class="grid-3">
+            <div class="field"><label>Dia (mm)</label><input type="number" id="wheelDia" value="48" min="18" max="95" step="1" data-step="2" oninput="onTireManualChange()"></div>
+            <div class="field"><label>Lebar (mm)</label><input type="number" id="wheelWidth" value="19" min="6" max="45" step="1" data-step="1" oninput="onTireManualChange()"></div>
+            <div class="field"><label>Tapak</label><select id="tireType" onchange="onParamChange()"><option value="silicone">Silicone</option><option value="foam">Foam</option><option value="rubber">Rubber</option><option value="omni" selected>Omni</option></select></div>
+          </div>
+          <div class="rec-box">
+            <div id="tireRecText">🧮 <b>Rekomendasi Formula:</b> Ø48 × 19 mm (Target v = 2.0 m/s @ 800 RPM)</div>
+            <button type="button" class="btn btn-success" style="height:28px;font-size:11px;width:100%;" onclick="applyRecommendedTire()">✨ Terapkan Rekomendasi Ukuran &amp; Lebar Ban</button>
+          </div>
+          <label class="check-row"><input type="checkbox" id="genMotorMounts" checked onchange="onParamChange()">Lubang Baut Bracket Motor Otomatis</label>
+        </div>
+      </div>
+
+      <!-- TAB 3: BATERAI & MODUL ELEKTRONIK -->
+      <div class="tab-pane" id="pane_elektronik">
+        <div class="section-box mobile-sub-active" data-sub-label="Baterai (1:1)">
+          <div class="section-title"><span>Paket Baterai (1:1)</span></div>
+          <div class="field"><label>Jenis Sel / Paket</label><select id="batteryType" onchange="onElecSpecChange()"><option value="liion_18650" selected>Li-Ion 18650 (65.0×18.4 mm • 3.7V)</option><option value="liion_14500">Li-Ion 14500 (50.5×14.5 mm • 3.7V)</option><option value="lipo_2s_500">LiPo 2S 500mAh (55×30 mm • 7.4V)</option><option value="lipo_2s_1000">LiPo 2S 1000mAh (70×34 mm • 7.4V)</option><option value="lipo_3s_850">LiPo 3S 850mAh (68×35 mm • 11.1V)</option><option value="aa_nimh">AA NiMH Cell (50.5×14.5 mm • 1.2V)</option></select></div>
+          <div class="grid-2">
+            <div class="field"><label>Jumlah Unit</label><select id="batteryCount" onchange="onElecSpecChange()"><option value="1">1 Unit</option><option value="2" selected>2 Unit (Seri)</option><option value="3">3 Unit (Seri)</option><option value="4">4 Unit</option><option value="6">6 Unit</option></select></div>
+            <div class="field"><label>Susunan</label><select id="batteryLayout" onchange="onElecSpecChange()"><option value="side_by_side" selected>Berjajar (1×N)</option><option value="end_to_end">Memanjang (N×1)</option><option value="grid_2x">Grid 2 Baris (2×N)</option></select></div>
+          </div>
+          <div class="field" title="Kapasitas satu sel/paket. 0 = estimasi tipikal jenis sel."><label>Kapasitas Baterai (mAh, 0 = estimasi)</label><input type="number" id="batteryMahOverride" value="0" min="0" max="20000" step="50" oninput="onParamChange()"></div>
+          <div class="spec-box" id="batteryDimBox">Paket Baterai: 41.8×70.0 mm | Total: 7.4V | Berat: ~100g</div>
+        </div>
+
+        <div class="section-box" data-sub-label="MCU, Driver & Reg">
+          <div class="section-title"><span>MCU, Driver &amp; Regulator</span></div>
+          <div class="field"><label>Mikrokontroler (MCU)</label><select id="mcuPreset" onchange="onElecSpecChange()"><option value="esp01">ESP-01 / ESP-01S (24.7×14.3 mm)</option><option value="esp32_c3">ESP32-C3 SuperMini (22.5×18.0 mm)</option><option value="wemos_d1_mini">WeMos D1 Mini (34.2×25.6 mm)</option><option value="arduino_nano">Arduino Nano (45.0×18.0 mm)</option><option value="esp32_devkit" selected>ESP32 DevKit V1 (51.5×28.0 mm)</option><option value="esp32_s3">ESP32-S3 DevKitC-1 (62.7×25.4 mm)</option><option value="stm32_bp">STM32 BlackPill (53.0×22.8 mm)</option><option value="rpi_pico">Raspberry Pi Pico (51.0×21.0 mm)</option><option value="arduino_uno">Arduino Uno R3 (68.6×53.4 mm)</option></select></div>
+          <div class="grid-2">
+            <div class="field"><label>Driver Motor</label><select id="driverPreset" onchange="onElecSpecChange()"><option value="drv8833">DRV8833 (18.5×16)</option><option value="tb6612" selected>TB6612FNG (20.5×20.5)</option><option value="mx1508">MX1508 (24.7×21)</option><option value="l298n">L298N (43×43)</option><option value="bts7960">BTS7960 (50×50)</option></select></div>
+            <div class="field"><label>Jumlah Driver</label><select id="driverCount" onchange="onElecSpecChange()"><option value="1" selected>1× Modul (Single)</option><option value="2">2× Modul (Dual 4WD)</option></select></div>
+          </div>
+          <div class="field"><label>Step-Up / Step-Down Regulator</label><select id="regPreset" onchange="onElecSpecChange()"><option value="none">Direct Battery</option><option value="mt3608" selected>MT3608 Step-Up</option><option value="xl6009">XL6009 Step-Up</option><option value="lm2596">LM2596 Step-Down</option><option value="mini360">Mini-360 Buck</option><option value="pololu_5v">Pololu S7V7F5</option></select></div>
+          <div class="volt-alert volt-ok" id="voltageAdvisor">✓ Tegangan baterai 7.4V + MT3608 Step-Up siap menyuplai dinamo 12V.</div>
+        </div>
+      </div>
+
+      <!-- TAB 4: TATA LETAK, REAL COG & SUMBU RODA -->
+      <div class="tab-pane" id="pane_layout">
+        <div class="section-box mobile-sub-active" data-sub-label="Inspector Modul">
+          <div class="section-title"><span>Inspector Komponen</span><button type="button" class="btn btn-primary" style="height:24px;font-size:10px;padding:0 7px;" onclick="autoArrangeElectronics()">⚡ Auto-Arrange</button></div>
+          <div class="comp-tabs">
+            <button type="button" class="comp-tab-btn active" id="tabComp_battery" onclick="selectComp('battery',true)">🔋 Bat</button>
+            <button type="button" class="comp-tab-btn" id="tabComp_mcu" onclick="selectComp('mcu',true)">🧠 MCU</button>
+            <button type="button" class="comp-tab-btn" id="tabComp_driver" onclick="selectComp('driver',true)">🔌 Drv</button>
+            <button type="button" class="comp-tab-btn" id="tabComp_driver2" style="display:none;" onclick="selectComp('driver2',true)">🔌 Drv2</button>
+            <button type="button" class="comp-tab-btn" id="tabComp_reg" onclick="selectComp('reg',true)">⚡ Reg</button>
+          </div>
+          <div class="grid-3">
+            <div class="field"><label>X (mm)</label><input type="number" id="compPosX" value="0" step="1" data-step="2" oninput="onManualPosInput()"></div>
+            <div class="field"><label>Y (mm)</label><input type="number" id="compPosY" value="26" step="1" data-step="2" oninput="onManualPosInput()"></div>
+            <div class="field"><label>Rotasi</label><button type="button" class="btn" style="height:36px;width:100%;" onclick="rotateSelectedComp()">🔄 <span id="compRotLabel">0°</span></button></div>
+          </div>
+          <div class="field" id="compDeckRow" style="display:none;"><label>Level Deck</label><select id="compDeckSelect" onchange="onCompDeckChange()"><option value="lower">Deck 1 (Bawah)</option><option value="upper">Deck 2 (Atas)</option></select></div>
+          <div style="margin:4px 0;"><button type="button" class="wall-snap-chip active" id="compSnapBtn" onclick="toggleCompSnap()" title="Snap komponen ke komponen lain, kotak motor, dan garis sasis saat digeser. Tahan Alt untuk menonaktifkan sementara.">🧲 Snap Komponen: ON</button></div>
+          <div class="nudge-pad">
+            <button type="button" class="nudge-btn" onclick="nudgeComp(-1,0)">◀ X-</button>
+            <button type="button" class="nudge-btn" onclick="nudgeComp(1,0)">X+ ▶</button>
+            <button type="button" class="nudge-btn" onclick="nudgeComp(0,1)">▲ Y+</button>
+            <button type="button" class="nudge-btn" onclick="nudgeComp(0,-1)">Y- ▼</button>
+            <button type="button" class="nudge-btn" onclick="centerSelectedCompX()">X=0</button>
+          </div>
+        </div>
+
+        <div class="section-box" data-sub-label="Sumbu Roda">
+          <div class="section-title"><span>Sumbu Roda &amp; Wheelbase</span></div>
+          <div class="field"><label>Offset Sumbu Y (% dari tengah) <span class="val" id="axlePctVal">0%</span></label><input type="range" id="axleOffsetPct" min="-45" max="45" value="0" step="1" oninput="onParamChange()"></div>
+          <div class="field" id="wheelbaseRow"><label>Wheelbase 4WD <span class="val" id="wheelbaseVal">90 mm</span></label><input type="range" id="wheelbase4wd" min="36" max="220" value="90" step="2" oninput="onParamChange()"></div>
+          <label class="check-row"><input type="checkbox" id="independentWheelPos" onchange="onParamChange()">Atur posisi sumbu depan &amp; belakang secara terpisah</label>
+          <div id="independentWheelPosBox" class="grid-2" style="display:none;">
+            <div class="field"><label>Sumbu Ban Depan Y (mm)</label><input type="number" id="frontAxleY" value="45" step="0.5" oninput="onParamChange()"></div>
+            <div class="field"><label>Sumbu Ban Belakang Y (mm)</label><input type="number" id="rearAxleY" value="-45" step="0.5" oninput="onParamChange()"></div>
+            <div class="field"><label>Offset X Ban Depan (mm)</label><input type="number" id="frontWheelOffsetX" value="0" step="0.5" oninput="onParamChange()"></div>
+            <div class="field"><label>Offset X Ban Belakang (mm)</label><input type="number" id="rearWheelOffsetX" value="0" step="0.5" oninput="onParamChange()"></div>
+          </div>
+        </div>
+
+        <div class="section-box" data-sub-label="Titik Berat (CoG)">
+          <div class="section-title"><span>Current CoG vs Target Rekomendasi</span></div>
+          <label class="check-row"><input type="checkbox" id="realCogMode" checked onchange="onParamChange()">Aktifkan Real CoG &amp; Titik Target Rekomendasi (🎯)</label>
+          <div class="cog-card" id="realCogBox">🟡 Current CoG: X = 0.0 mm, Y = +2.4 mm<br>🟢 Target CoG: X = 0.0 mm, Y = 0.0 mm (Selisih: 2.4 mm)</div>
+        </div>
+      </div>
+    </div>
+  </aside>
+
+  <main class="viewport-area">
+    <div class="canvas-container" id="canvasContainer">
+      <div class="floating-toolbar">
+        <div class="pill-scroll">
+          <button type="button" class="tool-pill active" id="pillDim" onclick="toggleLayer('dim')">Dimensi</button>
+          <button type="button" class="tool-pill active" id="pillElec" onclick="toggleLayer('elec')">Komponen</button>
+          <button type="button" class="tool-pill active" id="pillCog" onclick="toggleLayer('cog')">CoG &amp; Target</button>
+          <button type="button" class="tool-pill active" id="pillOrtho" onclick="toggleLayer('ortho')">📐 Tampak D/S</button>
+          <button type="button" class="tool-pill active" id="pillGrid" onclick="toggleLayer('grid')">Grid</button>
+          <button type="button" class="tool-pill" id="pillBlueprint" onclick="toggleCleanBlueprint()">Blueprint</button>
+          <button type="button" class="tool-pill" id="btnUndo" onclick="undoAction()" title="Batalkan Perubahan Terakhir">↩️ Undo</button>
+        </div>
+      </div>
+
+      <!-- VIRTUAL D-PAD JOYSTICK FOR VERTICAL WALL -->
+      <div class="wall-joypad" id="wallJoyPad">
+        <div class="wall-joy-head">
+          <span id="wallJoyTitle">🎯 Titik #1</span>
+          <span id="wallJoyCoord">X:0.0 Y:0.0</span>
+        </div>
+        <div class="wall-align-mini">
+          <button type="button" id="joyAlign_left" onclick="setWallAlignment('left')">◀ Kiri</button>
+          <button type="button" id="joyAlign_center" class="active" onclick="setWallAlignment('center')">◆ Tengah</button>
+          <button type="button" id="joyAlign_right" onclick="setWallAlignment('right')">Kanan ▶</button>
+        </div>
+        <div class="wall-joy-sub">
+          <select id="wallJoyStepSelect" class="wall-joy-step-sel" onchange="syncWallJoyStep(this.value)" title="Langkah Grid D-Pad">
+            <option value="0.5">0.5 mm</option>
+            <option value="1">1.0 mm</option>
+            <option value="2">2.0 mm</option>
+            <option value="5" selected>5.0 mm</option>
+            <option value="10">10.0 mm</option>
+          </select>
+          <button type="button" class="wall-snap-chip active" id="wallSnapBtn" onclick="toggleWallChassisSnap()" title="Aktif/Nonaktifkan Auto-Snap ke Garis Sasis (Sudut Siku 90°)">🧲 Auto-Snap</button>
+          <button type="button" class="wall-snap-chip" onclick="snapWallCursorNow()" title="Tarik Kursor Langsung ke Garis Sasis Terdekat">⌖ Tarik</button>
+        </div>
+        <div class="wall-joy-viewrow">
+          <button type="button" class="wall-view-btn" id="wallPanModeBtn" onclick="toggleWallJoyPanMode()" title="Mode Geser Kanvas (Pan)">🖐 Pan</button>
+          <button type="button" class="wall-view-btn" onclick="stepZoom(1.25)" title="Perbesar Kanvas">🔍+</button>
+          <button type="button" class="wall-view-btn" onclick="stepZoom(0.8)" title="Perkecil Kanvas">🔍−</button>
+          <button type="button" class="wall-view-btn" onclick="fitView()" title="Reset Posisi Layar">⌖ Fit</button>
+        </div>
+        <div class="wall-dpad-grid">
+          <div></div>
+          <button type="button" class="dpad-btn" onclick="moveWallCursor(0,1)" aria-label="Atas">▲</button>
+          <div></div>
+          <button type="button" class="dpad-btn" onclick="moveWallCursor(-1,0)" aria-label="Kiri">◀</button>
+          <button type="button" class="dpad-btn dpad-ok" onclick="confirmWallPoint()" aria-label="Konfirmasi Titik">OK</button>
+          <button type="button" class="dpad-btn" onclick="moveWallCursor(1,0)" aria-label="Kanan">▶</button>
+          <div></div>
+          <button type="button" class="dpad-btn" onclick="moveWallCursor(0,-1)" aria-label="Bawah">▼</button>
+          <div></div>
+        </div>
+        <div class="wall-joy-actions">
+          <button type="button" class="btn" onclick="undoWallPoint()">↶ Undo</button>
+          <button type="button" class="btn btn-success" id="wallJoyBuildBtn" onclick="finishWallDraw()" disabled>✓ Build</button>
+          <button type="button" class="btn" onclick="cancelWallDraw()">✕ Batal</button>
+        </div>
+      </div>
+
+      <!-- POP-UP EDIT DINDING (MUNCUL SAAT DINDING DIKLIK) -->
+      <div class="wall-joypad" id="wallEditPopup">
+        <div class="wall-joy-head">
+          <span id="wallEditTitle">🧱 Dinding #1</span>
+          <span id="wallEditPtCoord">X:0.0 Y:0.0</span>
+        </div>
+        <div class="we-seg-row"><span>Posisi untuk:</span><select id="wallEditSegSelect" onchange="selectWallEditSeg(this.value)" title="Pilih segmen yang diatur posisinya (Kiri/Tengah/Kanan) secara independen"></select></div>
+        <div class="wall-align-mini">
+          <button type="button" id="editAlign_left" onclick="setWallAlignment('left')">◀ Kiri</button>
+          <button type="button" id="editAlign_center" class="active" onclick="setWallAlignment('center')">◆ Tengah</button>
+          <button type="button" id="editAlign_right" onclick="setWallAlignment('right')">Kanan ▶</button>
+        </div>
+        <div class="wall-joy-sub">
+          <select id="wallEditPtSelect" class="wall-joy-step-sel" onchange="selectWallEditPoint(this.value)" title="Pilih Titik Sudut Dinding"></select>
+          <select id="wallEditStepSelect" class="wall-joy-step-sel" onchange="syncWallJoyStep(this.value)" title="Langkah Geser Titik">
+            <option value="0.5">0.5mm</option>
+            <option value="1">1mm</option>
+            <option value="2">2mm</option>
+            <option value="5" selected>5mm</option>
+          </select>
+          <button type="button" class="wall-snap-chip" onclick="snapEditedWallPointToChassis()" title="Tarik Titik Terpilih ke Garis Sasis">⌖ Snap</button>
+        </div>
+        <div class="wall-dpad-grid">
+          <div></div>
+          <button type="button" class="dpad-btn" onclick="nudgeEditedWallPoint(0,1)" aria-label="Geser Titik Atas">▲</button>
+          <div></div>
+          <button type="button" class="dpad-btn" onclick="nudgeEditedWallPoint(-1,0)" aria-label="Geser Titik Kiri">◀</button>
+          <button type="button" class="dpad-btn dpad-ok" onclick="closeWallEditPopup()" aria-label="Selesai Edit">✓ OK</button>
+          <button type="button" class="dpad-btn" onclick="nudgeEditedWallPoint(1,0)" aria-label="Geser Titik Kanan">▶</button>
+          <div></div>
+          <button type="button" class="dpad-btn" onclick="nudgeEditedWallPoint(0,-1)" aria-label="Geser Titik Bawah">▼</button>
+          <div></div>
+        </div>
+        <button type="button" class="btn" id="wallEditPropBtn" style="height:26px;font-size:10.5px;" onclick="toggleWallEditProps()">⚙ Properti Dinding ▾</button>
+        <div class="we-props" id="wallEditProps">
+          <div class="we-grid">
+            <label style="grid-column:1/3">Nama<input id="wePropName" type="text" onchange="editWallProp('name',this.value)"></label>
+            <label>Tinggi (mm)<input id="wePropHeight" type="number" min="6" max="120" step="1" onchange="editWallProp('height',this.value)"></label>
+            <label>Tebal (mm)<input id="wePropThick" type="number" min="1" max="10" step="0.1" onchange="editWallProp('thickness',this.value)"></label>
+            <label>Clearance (mm)<input id="wePropClear" type="number" min="0.05" max="1" step="0.05" onchange="editWallProp('clearance',this.value)"></label>
+            <label>Warna<input id="wePropColor" type="color" onchange="editWallProp('color',this.value)"></label>
+            <label>Sambungan Deck<select id="wePropJoint" onchange="editWallProp('jointType',this.value)"></select></label>
+            <label>Material<select id="wePropMat" onchange="editWallProp('material',this.value)"></select></label>
+            <label style="grid-column:1/3">Sambungan Antar Dinding<select id="wePropCorner" onchange="editWallProp('cornerJoint',this.value)"></select></label>
+          </div>
+          <div class="we-sec">TITIK TERPILIH — koordinat (mm)</div>
+          <div class="we-grid">
+            <label>X<input id="wePtX" type="number" step="0.5" onchange="editWallPointCoord('x',this.value)"></label>
+            <label>Y<input id="wePtY" type="number" step="0.5" onchange="editWallPointCoord('y',this.value)"></label>
+          </div>
+          <div class="we-sec">GESER SELURUH DINDING (sebesar langkah)</div>
+          <div class="we-move">
+            <button type="button" class="btn" onclick="moveWholeWall(-1,0)" aria-label="Geser Dinding Kiri">◀</button>
+            <button type="button" class="btn" onclick="moveWholeWall(1,0)" aria-label="Geser Dinding Kanan">▶</button>
+            <button type="button" class="btn" onclick="moveWholeWall(0,1)" aria-label="Geser Dinding Atas">▲</button>
+            <button type="button" class="btn" onclick="moveWholeWall(0,-1)" aria-label="Geser Dinding Bawah">▼</button>
+          </div>
+          <div class="wall-joy-actions">
+            <button type="button" class="btn" onclick="deleteEditedWallPoint()" title="Hapus titik terpilih">− Titik</button>
+            <button type="button" class="btn" onclick="reverseEditedWall()" title="Balik arah titik (posisi fisik tetap)">⇆ Balik</button>
+            <button type="button" class="btn" onclick="duplicateEditedWall()" title="Gandakan dinding (+10 mm)">⧉ Salin</button>
+          </div>
+        </div>
+        <div class="wall-joy-actions">
+          <button type="button" class="btn" onclick="addPointToEditedWall()">＋ Titik</button>
+          <button type="button" class="btn" style="color:#f87171;" onclick="deleteSelectedWall();closeWallEditPopup();">🗑️ Hapus</button>
+          <button type="button" class="btn btn-primary" onclick="closeWallEditPopup()">Tutup</button>
+        </div>
+      </div>
+
+      <div class="ctx-comp-bar" id="ctxCompBar">
+        <span class="ctx-label" id="ctxCompLabel">🔋 Baterai</span>
+        <button type="button" class="ctx-btn" id="ctxDeckToggleBtn" style="display:none;" onclick="toggleSelectedCompDeck()" title="Pindah Deck 1 / Deck 2">Deck 1</button>
+        <button type="button" class="ctx-btn" onclick="nudgeComp(-1,0)">◀</button>
+        <button type="button" class="ctx-btn" onclick="nudgeComp(1,0)">▶</button>
+        <button type="button" class="ctx-btn" onclick="nudgeComp(0,1)">▲</button>
+        <button type="button" class="ctx-btn" onclick="nudgeComp(0,-1)">▼</button>
+        <button type="button" class="ctx-btn" onclick="rotateSelectedComp()">🔄 90°</button>
+        <button type="button" class="ctx-btn" onclick="hideCtxBar()">✓</button>
+      </div>
+      <div class="cursor-badge" id="cursorBadge">X: <b>0.0</b> Y: <b>0.0</b> mm</div>
+      <div class="zoom-capsule">
+        <button type="button" class="zoom-cap-btn zoom-cap-3d" onclick="openViewer3D()" title="Buka Pratinjau Interaktif 3D (viewer_3d.html)">3D</button>
+        <div class="zoom-cap-sep"></div>
+        <button type="button" class="zoom-cap-btn" onclick="stepZoom(1.2)" title="Zoom In">+</button>
+        <button type="button" class="zoom-cap-btn" onclick="stepZoom(0.83)" title="Zoom Out">−</button>
+        <button type="button" class="zoom-cap-btn" onclick="fitView()" title="Fit View">⌖</button>
+      </div>
+      <canvas id="cadCanvas"></canvas>
+    </div>
+    <div class="telemetry-bar">
+      <div class="tele-group">
+        <span class="tele-item">Speed: <strong id="teleSpeed">2.01 m/s</strong></span>
+        <span class="tele-item">ΔCoG: <strong id="teleCogY">0.0 mm</strong></span>
+        <span class="tele-item">Laser Cut: <strong id="teleCutLen">820 mm</strong></span>
+        <span class="tele-item">Berat: <strong id="teleWeight">512 g</strong></span>
+      </div>
+      <span id="teleStatus" class="status-pill st-ok">✓ Semua Komponen Muat</span>
+    </div>
+  </main>
+</div>
+
+<!-- MODALS -->
+<div class="modal-backdrop" id="cuttingListModal" onclick="if(event.target===this)closeModals()">
+  <div class="modal-box" style="max-width:560px;">
+    <div class="modal-header"><span>✂️ Cutting List Chasis, Vertical Wall &amp; Sambungan</span><button type="button" class="btn" onclick="closeModals()">✕</button></div>
+    <div class="spec-box" id="cuttingSummaryBox" style="font-size:10.5px;"></div>
+    <div style="max-height:290px;overflow-y:auto;border:1px solid var(--border);border-radius:7px;background:var(--bg-input);">
+      <table class="cut-table">
+        <thead>
+          <tr>
+            <th>Kode &amp; Part</th>
+            <th>Ukuran (mm)</th>
+            <th>Material</th>
+            <th>Sambungan Deck &amp; Antar Dinding</th>
+          </tr>
+        </thead>
+        <tbody id="cuttingListBody"></tbody>
+      </table>
+    </div>
+    <div class="grid-3">
+      <button type="button" class="btn btn-primary" onclick="copyCuttingListText()">📋 Salin List</button>
+      <button type="button" class="btn btn-success" onclick="exportCuttingListCSV()">📥 Export .CSV</button>
+      <button type="button" class="btn" onclick="closeModals()">Tutup</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-backdrop" id="saveAsModal" onclick="if(event.target===this)closeModals()">
+  <div class="modal-box">
+    <div class="modal-header"><span>💾 Simpan Desain (Save As)</span><button type="button" class="btn" onclick="closeModals()">✕</button></div>
+    <div class="field"><label>Nama Desain Proyek</label><input type="text" id="saveProjectNameInput" placeholder="Contoh: SoccerBot_4WD_Rev2"></div>
+    <div class="grid-2">
+      <button type="button" class="btn btn-primary" onclick="executeSaveLocal()">💾 Simpan di Browser</button>
+      <button type="button" class="btn btn-success" onclick="executeSaveDownloadJSON()">📥 Unduh File .JSON</button>
+    </div>
+    <button type="button" class="btn" style="width:100%;" onclick="closeModals();openCloudModal('save')">☁️ Simpan ke Folder Save/ GitHub Cloud...</button>
+  </div>
+</div>
+
+<div class="modal-backdrop" id="openDesignModal" onclick="if(event.target===this)closeModals()">
+  <div class="modal-box">
+    <div class="modal-header"><span>📂 Buka Desain (Open Design)</span><button type="button" class="btn" onclick="closeModals()">✕</button></div>
+    <div class="grid-2">
+      <button type="button" class="btn btn-primary" style="height:38px;" onclick="document.getElementById('openDesignFileInput').click()">📁 File Lokal (.json)</button>
+      <button type="button" class="btn btn-success" style="height:38px;" onclick="closeModals();openCloudModal('open')">☁️ Open from Cloud</button>
+    </div>
+    <div style="font-size:11px;font-weight:700;color:var(--text-muted);margin-top:2px;">Riwayat Desain Tersimpan di Browser:</div>
+    <div class="saved-list" id="savedDesignsList"></div>
+  </div>
+</div>
+
+<div class="modal-backdrop" id="cloudModal" onclick="if(event.target===this)closeModals()">
+  <div class="modal-box" style="max-width:450px;">
+    <div class="modal-header"><span id="cloudModalTitle">☁️ GitHub Cloud Repository (Save/)</span><button type="button" class="btn" onclick="closeModals()">✕</button></div>
+    <div class="grid-2">
+      <div class="field"><label>GitHub Owner / User</label><input type="text" id="ghOwnerInput" placeholder="username"></div>
+      <div class="field"><label>Nama Repository</label><input type="text" id="ghRepoInput" placeholder="RoboCad"></div>
+    </div>
+    <div class="grid-2">
+      <div class="field"><label>Branch</label><input type="text" id="ghBranchInput" value="main" placeholder="main"></div>
+      <div class="field"><label>Folder Tujuan</label><input type="text" id="ghFolderInput" value="Save" readonly style="color:#38bdf8;font-weight:700;"></div>
+    </div>
+    <div class="field"><label>GitHub Personal Access Token (Wajib untuk Save)</label><input type="password" id="ghTokenInput" placeholder="ghp_xxxxxxxxxxxx"></div>
+    <div id="cloudSaveSection" style="display:none;flex-direction:column;gap:8px;">
+      <div class="field"><label>Nama File di Folder Save/</label><input type="text" id="cloudFileNameInput" placeholder="Soccer_4WD_v1"></div>
+      <button type="button" class="btn btn-success" style="width:100%;height:38px;" onclick="executeSaveToCloud()">☁️ Save to Cloud (Save/)</button>
+    </div>
+    <div id="cloudOpenSection" style="display:none;flex-direction:column;gap:8px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <span style="font-size:11px;font-weight:700;color:var(--text-muted);">Daftar File Desain di Folder <code>Save/</code>:</span>
+        <button type="button" class="btn" style="height:26px;font-size:10.5px;" onclick="fetchCloudDesigns()">🔄 Muat Daftar</button>
+      </div>
+      <div class="saved-list" id="cloudFilesList"><div class="spec-box" style="text-align:center;">Klik "Muat Daftar" untuk mengambil desain dari folder Save/.</div></div>
+    </div>
+    <div class="spec-box" id="cloudStatusBox" style="font-size:10.5px;">Siap terhubung ke folder <b>Save/</b> repositori GitHub.</div>
+  </div>
+</div>
+
+<div class="modal-backdrop" id="nestModal" onclick="if(event.target===this)closeModals()">
+  <div class="modal-box" style="max-width:480px;">
+    <div class="modal-header"><span>🧩 Nesting Lembar &amp; Estimasi Potong</span><button type="button" class="btn" onclick="closeModals()">✕</button></div>
+    <div class="grid-2">
+      <div class="field"><label>Lembar L (mm)</label><input type="number" id="nestSheetW" value="300" min="50" max="2000" step="10" oninput="refreshNestModal()"></div>
+      <div class="field"><label>Lembar T (mm)</label><input type="number" id="nestSheetH" value="200" min="50" max="2000" step="10" oninput="refreshNestModal()"></div>
+      <div class="field"><label>Jarak antar part (mm)</label><input type="number" id="nestGap" value="5" min="1" max="30" step="0.5" oninput="refreshNestModal()"></div>
+      <div class="field"><label>Putar part 90°</label><select id="nestRotate" onchange="refreshNestModal()"><option value="1" selected>Boleh</option><option value="0">Tidak</option></select></div>
+      <div class="field"><label>Kecepatan potong (mm/s)</label><input type="number" id="nestSpeed" value="15" min="1" max="200" step="1" oninput="refreshNestModal()"></div>
+      <div class="field"><label>Waktu tembus/pierce (s)</label><input type="number" id="nestPierce" value="0.5" min="0" max="10" step="0.1" oninput="refreshNestModal()"></div>
+    </div>
+    <div id="nestSummary" class="spec-box" style="font-size:11px;line-height:1.55;max-height:36vh;overflow-y:auto;"></div>
+    <div class="grid-2">
+      <button type="button" class="btn btn-primary" onclick="copyNestSummary()">📋 Salin Ringkasan</button>
+      <button type="button" class="btn btn-success" onclick="exportNestDXF()">📐 Export DXF Nesting</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-backdrop" id="kerfModal" onclick="if(event.target===this)closeModals()">
+  <div class="modal-box" style="max-width:440px;">
+    <div class="modal-header"><span>🔧 Kerf Potong &amp; Lembar Uji</span><button type="button" class="btn" onclick="closeModals()">✕</button></div>
+    <div class="spec-box" style="font-size:11px;line-height:1.55;">Kompensasi kerf dipakai saat <b>Export DXF</b> (sasis, deck 2, dan dinding). Garis luar digeser keluar setengah kerf, lubang dan slot digeser ke dalam setengah kerf. Nilai 0 = tanpa kompensasi, seperti sebelumnya.</div>
+    <div class="field"><label>Bahan / Mesin</label><select id="kerfPreset" onchange="onKerfPresetChange()"><option value="0">Tanpa kompensasi (0 mm)</option><option value="0.15">Laser akrilik (0,15 mm)</option><option value="0.2">Laser kayu / triplek (0,20 mm)</option><option value="0.25">Laser MDF (0,25 mm)</option><option value="custom">Kustom…</option></select></div>
+    <div class="grid-2">
+      <div class="field"><label>Kerf (mm)</label><input type="number" id="kerfMm" value="0" min="0" max="1" step="0.01" oninput="onKerfInput()"></div>
+      <div class="field"><label>Lubang bor bulat</label><select id="kerfHoles" onchange="onKerfInput()"><option value="0" selected>Tidak dikompensasi</option><option value="1">Ikut dikompensasi (laser)</option></select></div>
+    </div>
+    <div class="grid-2">
+      <button type="button" class="btn btn-primary" onclick="exportKerfCoupon()">🧪 Export Lembar Uji (DXF)</button>
+      <button type="button" class="btn btn-success" onclick="closeModals();exportDXF()">📐 Export DXF</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-backdrop" id="fastenerModal" onclick="if(event.target===this)closeModals()">
+  <div class="modal-box" style="max-width:560px;">
+    <div class="modal-header"><span>🔩 Daftar Baut &amp; Checklist Rakit</span><button type="button" class="btn" onclick="closeModals()">✕</button></div>
+    <div id="fastenerBox" class="spec-box" style="max-height:62vh;overflow-y:auto;font-size:11px;line-height:1.55;"></div>
+    <div class="grid-2">
+      <button type="button" class="btn btn-primary" onclick="copyFastenerList()">📋 Salin Daftar</button>
+      <button type="button" class="btn btn-success" onclick="exportFastenerCSV()">📥 Export .CSV</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-backdrop" id="bomModal" onclick="if(event.target===this)closeModals()">
+  <div class="modal-box" style="max-width:460px;">
+    <div class="modal-header"><span>📋 Bill of Materials (BOM) &amp; Manufaktur</span><button type="button" class="btn" onclick="closeModals()">✕</button></div>
+    <div id="bomContentBox" class="spec-box" style="max-height:270px;overflow-y:auto;white-space:pre-line;font-size:11px;line-height:1.55;"></div>
+    <div class="grid-2">
+      <button type="button" class="btn btn-primary" onclick="copyBomToClipboard()">📋 Salin Daftar BOM</button>
+      <button type="button" class="btn btn-success" onclick="sendBomToWhatsApp()">💬 Kirim BOM ke WhatsApp</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-backdrop" id="helpModal" onclick="if(event.target===this)closeModals()">
+  <div class="modal-box" style="max-width:450px;">
+    <div class="modal-header"><span>❓ Panduan Cepat &amp; Shortcut CAD</span><button type="button" class="btn" onclick="closeModals()">✕</button></div>
+    <div class="spec-box" style="font-size:11px;line-height:1.55;">
+      <b>1. Mode Gambar Dinding:</b><br>Saat mode gambar aktif, panel bawah otomatis mengecil agar area gambar luas. Ketuk langsung titik pada kanvas untuk mengarahkan kursor (otomatis snap ke sudut siku sasis tanpa terganggu lengkungan dogbone), lalu ketuk lagi atau tekan <b>OK</b>. Pertemuan dinding sudut 45°/90° otomatis dibuat sambungan vertikal <b>T-Slot M3</b> yang menutup rapat.<br><br>
+      <b>2. Edit Titik Dinding &amp; Perataan:</b><br>Klik dinding yang sudah jadi untuk memunculkan pop-up edit posisi titik &amp; perataan (<b>Rata Kiri / Tengah / Rata Kanan</b>).<br><br>
+      <b>3. Cutting List Otomatis:</b><br>Buka <b>📁 File → ✂️ Cutting List &amp; Sambungan</b> untuk melihat dimensi potong plat sasis, setiap segmen dinding, jenis sambungan deck, dan pertemuan sudut antar dinding.
+    </div>
+    <button type="button" class="btn btn-primary" style="width:100%;" onclick="closeModals()">Mengerti</button>
+  </div>
+</div>
+
+<div class="modal-backdrop" id="designCheckModal" onclick="if(event.target===this)closeModals()">
+  <div class="modal-box" style="max-width:490px;">
+    <div class="modal-header"><span>🩺 Engineering Design Check &amp; Checklist</span><button type="button" class="btn" onclick="closeModals()">✕</button></div>
+    <div style="display:flex;flex-direction:column;gap:5px;">
+      <div style="display:flex;justify-content:space-between;font-size:11px;color:var(--text-muted);"><span id="auditStageLabel">Memulai pemeriksaan sistem...</span><span id="auditPctLabel" style="font-family:var(--font-mono);font-weight:700;color:var(--accent);">0%</span></div>
+      <div class="audit-progress-track"><div class="audit-progress-fill" id="auditProgressBar"></div></div>
+    </div>
+    <div class="audit-score-banner" id="auditScoreBanner" style="display:none;">
+      <div style="display:flex;flex-direction:column;gap:2px;"><span style="font-size:12px;font-weight:800;color:var(--text-main);" id="auditOverallTitle">Skor Kesiapan Desain: 100/100</span><span style="font-size:10.5px;color:var(--text-muted);" id="auditOverallSub">Semua parameter mekanik &amp; elektrik lolos verifikasi.</span></div>
+      <span class="status-pill st-ok" id="auditOverallBadge">SIAP POTONG</span>
+    </div>
+    <div class="audit-list" id="auditChecklistBody"></div>
+    <div class="grid-3">
+      <button type="button" class="btn btn-success" id="btnAutoFixAll" style="display:none;" onclick="applyAllAuditFixes()">✨ Auto-Fix Semua</button>
+      <button type="button" class="btn" onclick="openDesignCheckModal()">🔄 Analisa Ulang</button>
+      <button type="button" class="btn btn-primary" onclick="closeModals()">Selesai</button>
+    </div>
+    <button type="button" class="btn" style="width:100%;margin-top:8px;" onclick="exportDesignReport()">📄 Export Report Analisa (HTML/PDF)</button>
+  </div>
+</div>
+
+<div id="toast">Notifikasi</div>
+
+<script src="js/index.js"></script>
+</body>
+</html>

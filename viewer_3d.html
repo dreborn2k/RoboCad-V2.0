@@ -1,0 +1,524 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0,maximum-scale=1.0,user-scalable=no">
+<meta name="theme-color" content="#0B0F19">
+<link rel="icon" href="data:,">
+<title>RoboCAD 3D Viewer — By DmarchX Robotic</title>
+<link rel="stylesheet" href="css/viewer_3d.css">
+</head>
+<body>
+<input type="file" id="jsonImport3D" accept=".json,.robocad.json" style="display:none" onchange="handleImport3DJson(event)">
+<input type="file" id="custom3DPartInput" accept=".glb,.gltf,.step,.stp" style="display:none" onchange="handleCustom3DPartUpload(event)">
+<input type="file" id="calibJsonImportInput" accept=".json" style="display:none" onchange="importCalibrationJSON(event)">
+
+<header>
+  <div class="brand-block">
+    <div class="brand-title">RoboCAD 3D</div>
+    <div class="brand-sub">By DmarchX Robotic</div>
+  </div>
+  <div class="header-actions">
+    <button type="button" class="icon-btn snap" onclick="captureScreenshot()" title="Ambil Screenshot 3D (PNG)">📷</button>
+    <button type="button" class="icon-btn" id="btnQuickExplode" onclick="toggleQuickExplode()" title="Toggle Exploded Assembly">🎛️</button>
+    <button type="button" class="hdr-btn" onclick="openCalibModal()" title="Cek, Putar, Upload GLB & Push ke GitHub"><span>🧩</span><span class="btn-lbl-hide-xs"> Cek 3D Komponen</span></button>
+    <button type="button" class="icon-btn" onclick="reloadFromLocalStorage()" title="Sinkronkan Ulang dari Editor 2D">🔄</button>
+    <a href="https://wa.me/628551291055?text=Halo%20DmarchX%20Robotic%2C%20saya%20sedang%20melihat%20desain%203D%20di%20RoboCAD" target="_blank" rel="noopener noreferrer" class="icon-btn wa" title="Hubungi DmarchX Robotic">💬</a>
+    <div class="drop-pill-wrap">
+      <button type="button" class="hdr-btn" id="btnFileDrop" onclick="toggleDropMenu('menuFile', this, event)">📁<span class="btn-lbl-hide-xs"> File</span> ▾</button>
+      <div class="dropdown-panel align-right" id="menuFile">
+        <div class="drop-sec-title">Proyek &amp; Ekspor 3D</div>
+        <button type="button" class="drop-item" onclick="closeAllMenus();openCalibModal()" style="color:#38bdf8;"><span>🎛️ Cek &amp; Push GLB ke GitHub</span></button>
+        <button type="button" class="drop-item" onclick="closeAllMenus();reloadFromLocalStorage()"><span>🔄 Sync dari Editor 2D</span></button>
+        <button type="button" class="drop-item" onclick="closeAllMenus();openCloudModal3D()"><span>☁️ Open from Cloud (Save/)</span></button>
+        <button type="button" class="drop-item" onclick="closeAllMenus();document.getElementById('jsonImport3D').click()"><span>📂 Buka File .JSON...</span></button>
+        <div class="drop-sep"></div>
+        <button type="button" class="drop-item" onclick="closeAllMenus();exportAssemblySTL()"><span>📦 Export 3D Mesh (.STL)</span></button>
+        <button type="button" class="drop-item" onclick="closeAllMenus();captureScreenshot()"><span>📸 Simpan Gambar (.PNG)</span></button>
+      </div>
+    </div>
+    <a href="./index.html" class="hdr-btn primary" onclick="if(window.opener){window.close();return false;}">📐 2D</a>
+  </div>
+</header>
+
+<div class="viewport-wrap" id="viewport3D">
+  <canvas id="glCanvas"></canvas>
+
+  <div class="floating-top-bar">
+    <div class="pill-group">
+      <div class="drop-pill-wrap">
+        <button type="button" class="drop-pill-btn" onclick="toggleDropMenu('menuLayers', this, event)">👁️ Layer ▾</button>
+        <div class="dropdown-panel" id="menuLayers" style="min-width:255px;">
+          <div class="drop-sec-title">Visibilitas Komponen 3D</div>
+          <div class="layer-toggle-grid">
+            <button type="button" class="layer-chip on" id="chkChassis" onclick="toggleLayer3D('chassis',this)">📐 Plat Sasis</button>
+            <button type="button" class="layer-chip on" id="chkWalls" onclick="toggleLayer3D('walls',this)">🧱 Vertical Wall</button>
+            <button type="button" class="layer-chip on" id="chkWheels" onclick="toggleLayer3D('wheels',this)">🛞 Roda &amp; Ban</button>
+            <button type="button" class="layer-chip on" id="chkMotors" onclick="toggleLayer3D('motors',this)">⚙️ Dinamo</button>
+            <button type="button" class="layer-chip on" id="chkElec" onclick="toggleLayer3D('elec',this)">🔋 Elektronik</button>
+            <button type="button" class="layer-chip on" id="chkHardware" onclick="toggleLayer3D('hardware',this)">🔩 Baut &amp; Spacer</button>
+            <button type="button" class="layer-chip on" id="chkWire" onclick="toggleLayer3D('wire',this)">✏️ Garis Tepi</button>
+            <button type="button" class="layer-chip on" id="chkGrid" onclick="toggleLayer3D('grid',this)">▦ Grid Lantai</button>
+          </div>
+          <div class="drop-sep"></div>
+          <div class="drop-sec-title">Exploded View: <span id="explodeValLbl">0 mm</span></div>
+          <input type="range" id="explodeSlider" min="0" max="60" value="0" step="1" oninput="setExplodeDistance(this.value)">
+        </div>
+      </div>
+
+      <div class="drop-pill-wrap">
+        <button type="button" class="drop-pill-btn" onclick="toggleDropMenu('menuMaterial', this, event)">🎨 Material ▾</button>
+        <div class="dropdown-panel" id="menuMaterial" style="min-width:230px;">
+          <div class="drop-sec-title">Tampilan Model</div>
+          <button type="button" class="drop-item" id="wireItemOff" onclick="setWireMode('off')"><span>🧊 Solid (normal)</span><strong id="wireLblOff"></strong></button>
+          <button type="button" class="drop-item" id="wireItemEdges" onclick="setWireMode('edges')"><span>🔲 Wireframe — outline saja</span><strong id="wireLblEdges"></strong></button>
+          <button type="button" class="drop-item" id="wireItemHidden" onclick="setWireMode('hidden')"><span>🔳 Outline, garis belakang tersembunyi</span><strong id="wireLblHidden"></strong></button>
+          <div class="drop-item" onclick="event.stopPropagation()" style="cursor:default;height:30px;"><span style="font-weight:500;color:var(--text-muted);">&nbsp;&nbsp;↳ Warna garis</span><input type="color" id="wireColor" value="#38bdf8" oninput="setWireColor(this.value)" style="margin-left:auto;width:34px;height:22px;border:none;background:none;padding:0;cursor:pointer;"></div>
+          <div class="drop-sep"></div>
+          <div class="drop-sec-title">Material Plat Sasis</div>
+          <button type="button" class="drop-item" onclick="setChassisMaterial('acrylic')"><span>💎 Akrilik Bening / Warna</span></button>
+          <button type="button" class="drop-item" onclick="setChassisMaterial('carbon')"><span>🖤 Carbon Fiber 3K</span></button>
+          <button type="button" class="drop-item" onclick="setChassisMaterial('fr4')"><span>🟩 FR4 PCB Matte</span></button>
+          <button type="button" class="drop-item" onclick="setChassisMaterial('alu')"><span>⚙️ Aluminium Brushed</span></button>
+          <button type="button" class="drop-item" onclick="setChassisMaterial('solid')"><span>🟦 Warna Solid (opaque, matte)</span></button>
+          <div class="drop-item" onclick="event.stopPropagation()" style="cursor:default;height:30px;"><span style="font-weight:500;color:var(--text-muted);">&nbsp;&nbsp;↳ Warna solid sasis</span><input type="color" id="solidChassisPick" value="#0ea5e9" title="Warna solid plat sasis" oninput="setSolidHex('chassis', this.value)" style="width:30px;height:20px;padding:0;border:0;background:none;cursor:pointer;"></div>
+          <div class="drop-sep"></div>
+          <div class="drop-sec-title">Warna Dinding Vertikal</div>
+          <button type="button" class="drop-item" onclick="setWallColorMode3D('sync')"><span>🔗 Ikuti Warna Editor 2D</span></button>
+          <button type="button" class="drop-item" onclick="setWallColorMode3D('acrylic_clear')"><span>🧊 Akrilik Bening (Clear)</span></button>
+          <button type="button" class="drop-item" onclick="setWallColorMode3D('custom')"><span>🎨 Warna Kustom (#10b981)</span></button>
+          <button type="button" class="drop-item" onclick="setWallColorMode3D('solid_sync')"><span>🟩 Solid — ikut warna 2D (opaque)</span></button>
+          <button type="button" class="drop-item" onclick="setWallColorMode3D('solid')"><span>🟦 Solid — warna pilihan</span></button>
+          <div class="drop-item" onclick="event.stopPropagation()" style="cursor:default;height:30px;"><span style="font-weight:500;color:var(--text-muted);">&nbsp;&nbsp;↳ Warna solid dinding</span><input type="color" id="solidWallPick" value="#10b981" title="Warna solid dinding" oninput="setSolidHex('wall', this.value)" style="width:30px;height:20px;padding:0;border:0;background:none;cursor:pointer;"></div>
+        </div>
+      </div>
+
+      <div class="drop-pill-wrap">
+        <button type="button" class="drop-pill-btn" onclick="toggleDropMenu('menuStudio', this, event)">💡 Studio ▾</button>
+        <div class="dropdown-panel" id="menuStudio" style="min-width:225px;">
+          <div class="drop-sec-title">Preset Pencahayaan Studio</div>
+          <button type="button" class="drop-item" onclick="applyStudioPreset('dark')"><span>🌑 Soft Dark Studio</span></button>
+          <button type="button" class="drop-item" onclick="applyStudioPreset('warm')"><span>🌅 Warm Workshop</span></button>
+          <button type="button" class="drop-item" onclick="applyStudioPreset('blueprint')"><span>📐 Blueprint Navy</span></button>
+          <div class="drop-sep"></div>
+          <div class="drop-sec-title">Intensitas Cahaya: <span id="lightLevelLbl">82%</span></div>
+          <input type="range" id="lightLevelSlider" min="45" max="130" value="82" step="1" oninput="setStudioLightIntensity(this.value)">
+          <div class="drop-sep"></div>
+          <button type="button" class="drop-item" onclick="toggleAutoSpin()"><span>🔄 Auto-Rotate Meja Putar</span><strong id="spinStateLbl">OFF</strong></button>
+        </div>
+      </div>
+
+      <div class="drop-pill-wrap">
+        <button type="button" class="drop-pill-btn" id="btnSimToggle" onclick="toggleSimulator()">🎮 Simulator</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="sim-dpad" id="simDpad">
+    <div class="sim-pad fb" id="simPadFB" aria-label="Maju / Mundur"><span data-k="up">▲</span><span data-k="down">▼</span></div>
+    <div class="sim-pad lr" id="simPadLR" aria-label="Kiri / Kanan"><span data-k="left">◀</span><span data-k="right">▶</span></div>
+  </div>
+
+  <div class="sim-msg" id="simMsg" role="status" aria-live="polite"></div>
+
+  <div class="sim-pid" id="simPid">
+    <div class="pid-h"><span class="pid-tt" onclick="this.closest('.sim-pid').classList.toggle('min')">▾ 🤖 Auto Line Follower</span> <span id="simPidSens" class="pid-sens">○○○○○</span></div>
+    <div class="pid-g">
+      <label>Kp<input type="number" id="pidKp" value="1.1" step="0.05" min="0" max="10"></label>
+      <label>Ki<input type="number" id="pidKi" value="0" step="0.02" min="0" max="5"></label>
+      <label>Kd<input type="number" id="pidKd" value="0.04" step="0.01" min="0" max="2"></label>
+      <label>Dasar %<input type="number" id="pidBase" value="55" step="5" min="10" max="100" oninput="SIM.pidBaseTouched=true"></label>
+    </div>
+    <div class="pid-l" id="simPidLap">Lap 0 · — · Terbaik —</div>
+    <div class="pid-o"><select id="optMode" title="Prioritas optimasi"><option value="stab">Stabil</option><option value="bal" selected>Seimbang</option><option value="fast">Cepat</option></select><button id="optGo" onclick="simLfOptimize()">🎯 Optimasi</button></div>
+    <div id="optRes"></div><div id="optTop"></div>
+    <div class="pid-t"><select id="trkSel" onchange="simTrkSel(this.value)" title="Lintasan"><option value="default">Lintasan bawaan</option><option value="custom" disabled>Lintasan saya</option></select><button onclick="simTrkOpen()" title="Gambar atau unggah lintasan">✏️ Lintasan</button></div>
+  </div>
+
+  <div class="trk-modal" id="trkModal">
+    <div class="trk-box">
+      <div class="trk-bar">
+        <b>✏️ Lintasan Line Follower</b>
+        <button onclick="trkClear()">🗑 Hapus</button>
+        <button onclick="trkTemplate('oval')">⬭ Oval</button>
+        <button onclick="trkTemplate('rrect')">▭ Persegi</button>
+        <button onclick="document.getElementById('trkFile').click()">📁 Unggah</button>
+        <label class="trk-fit">Sisi terpanjang <input id="trkFit" type="number" value="1400" min="300" max="1600" step="50"> mm</label>
+        <button class="ok" onclick="trkApply()">✔ Pakai</button>
+        <button onclick="simTrkClose()">✖</button>
+        <input type="file" id="trkFile" accept=".svg,.json,image/*" style="display:none" onchange="trkUpload(this)">
+      </div>
+      <canvas id="trkCv"></canvas>
+      <div class="trk-info" id="trkInfo">Gambar lintasan tertutup dengan jari atau mouse. Unggah: SVG, JSON [[x,y],…], atau foto/gambar garis hitam di latar terang.</div>
+    </div>
+  </div>
+
+  <div class="sim-bar" id="simBar">
+    <span class="sim-title" style="font-size:12px;font-weight:800;color:var(--accent)">🎮 Simulator</span>
+    <svg class="sim-gauge" id="simGauge" viewBox="0 0 200 112" aria-label="Speedometer" onclick="simToggleUnit()">
+      <path d="M 20 100 A 80 80 0 0 1 180 100" fill="none" stroke="rgba(148,163,184,.28)" stroke-width="12" stroke-linecap="round"/>
+      <path id="simGArc" d="M 20 100 A 80 80 0 0 1 180 100" fill="none" stroke="#10b981" stroke-width="12" stroke-linecap="round" stroke-dasharray="251.33" stroke-dashoffset="251.33"/>
+      <g id="simGTicks"></g>
+      <g id="simGNeedle" transform="rotate(-90 100 100)"><line x1="100" y1="100" x2="100" y2="38" stroke="#f1f5f9" stroke-width="3.5" stroke-linecap="round"/></g>
+      <circle cx="100" cy="100" r="8" fill="#38bdf8"/><circle cx="100" cy="100" r="3.5" fill="#0b0f19"/>
+    </svg>
+    <div class="sim-spd" onclick="simToggleUnit()" title="Ketuk untuk ganti satuan"><b id="simGV">0.00 m/s</b><span id="simGK">0.0 km/j</span></div>
+    <div class="sim-data"><span id="simStat">—</span><span id="simPar">—</span></div>
+    <span class="sim-sp"></span>
+    <select id="simArenaSel" style="display:none"><option value="auto">Otomatis</option><option value="sumo">Sumo</option><option value="soccer">Soccer</option><option value="lf">Line Follower</option><option value="none">Kosong</option></select>
+    <select id="simCamSel" style="display:none"><option value="free">Fit</option><option value="follow">Ikuti</option><option value="chase">Belakang</option></select>
+    <button type="button" onclick="simCycle('arena')" title="Ganti arena"><span>🏟</span><span class="lb" id="simArenaLb">Otomatis</span></button>
+    <button type="button" onclick="simCycle('cam')" title="Ganti mode kamera"><span>🎥</span><span class="lb" id="simCamLb">Fit</span></button>
+    <label class="sim-slider" title="Batas kecepatan maksimum">Maks <b id="simSpdLbl" style="color:var(--accent)">100%</b><input type="range" id="simSpdSlider" min="10" max="150" value="100" step="5" oninput="document.getElementById('simSpdLbl').textContent=this.value+'%'"></label>
+    <button type="button" class="zm" onclick="zoomCamera(0.84)" title="Zoom in">＋</button>
+    <button type="button" class="zm" onclick="zoomCamera(1.19)" title="Zoom out">－</button>
+    <button type="button" onclick="simFitView()" title="Fit ke lapangan">⤢</button>
+    <span id="simBtns"><button type="button" data-k="opp" id="simBtnOpp" style="display:none" title="Lawan Sumo on/off">👾</button><button type="button" data-k="auto" id="simBtnAuto" style="display:none" title="Auto Line Follower (PID) on/off">🤖</button><button type="button" data-k="brake">REM</button><button type="button" data-k="swap" title="Tukar posisi pad Maju/Mundur dan Kiri/Kanan">⇄</button><button type="button" data-k="reset">↺</button></span>
+    <button type="button" class="sim-x" onclick="toggleSimulator(false)" title="Keluar simulator (Esc)">✕</button>
+  </div>
+
+  <!-- FLOATING QUICK TRANSFORM HUD (STEPPER −/+ PRESS-AND-HOLD + DRO READONLY) -->
+  <div class="floating-tf-hud" id="floatingTfHud">
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:4px;">
+      <span id="hudTfTitle" style="font-size:11px;font-weight:800;color:var(--accent);">⚙️ Dinamo</span>
+      <span id="hudTfCountBadge" class="tf-sync-badge">4× Kembaran</span>
+      <button type="button" style="background:none;border:none;color:#94a3b8;font-weight:800;cursor:pointer;" onclick="closeFloatingTfHud()">✕</button>
+    </div>
+
+    <!-- Pemilih Step di HUD -->
+    <div class="step-mode-bar" style="padding:3px 5px;">
+      <div class="step-mode-pills">
+        <button type="button" class="step-mode-btn" data-step-preset="fine" onclick="setStepPreset('fine')">Halus</button>
+        <button type="button" class="step-mode-btn active" data-step-preset="normal" onclick="setStepPreset('normal')">Normal</button>
+        <button type="button" class="step-mode-btn" data-step-preset="coarse" onclick="setStepPreset('coarse')">Cepat</button>
+      </div>
+    </div>
+
+    <div style="font-size:10px;color:var(--text-muted);display:flex;justify-content:space-between;">
+      <span>Skala Seragam</span>
+      <strong id="hudTfScaleVal" style="color:#fff;font-family:var(--font-mono);">100%</strong>
+    </div>
+    <input type="range" id="hudTfScaleSlider" min="0.25" max="2.5" step="0.05" value="1" oninput="setSlotTransformProp(activeEditSlot,'scale',parseFloat(this.value))">
+
+    <div class="grid-3">
+      <div class="field">
+        <label>Offset X (mm)</label>
+        <div class="stepper-wrap">
+          <button type="button" class="step-btn" data-hold-prop="px" data-hold-dir="-1">−</button>
+          <input type="text" id="hudTfPosX" class="dro-input" readonly value="0.0" data-dro-prop="px" title="Ketuk 2× untuk ketik manual">
+          <button type="button" class="step-btn" data-hold-prop="px" data-hold-dir="1">+</button>
+        </div>
+      </div>
+      <div class="field">
+        <label>Offset Y (mm)</label>
+        <div class="stepper-wrap">
+          <button type="button" class="step-btn" data-hold-prop="py" data-hold-dir="-1">−</button>
+          <input type="text" id="hudTfPosY" class="dro-input" readonly value="0.0" data-dro-prop="py" title="Ketuk 2× untuk ketik manual">
+          <button type="button" class="step-btn" data-hold-prop="py" data-hold-dir="1">+</button>
+        </div>
+      </div>
+      <div class="field">
+        <label>Offset Z (mm)</label>
+        <div class="stepper-wrap">
+          <button type="button" class="step-btn" data-hold-prop="pz" data-hold-dir="-1">−</button>
+          <input type="text" id="hudTfPosZ" class="dro-input" readonly value="0.0" data-dro-prop="pz" title="Ketuk 2× untuk ketik manual">
+          <button type="button" class="step-btn" data-hold-prop="pz" data-hold-dir="1">+</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="grid-2">
+      <button type="button" class="hdr-btn" style="height:26px;font-size:10px;" onclick="rotateSlotAxis(activeEditSlot,'rz',90)">🔄 Putar Z +90°</button>
+      <button type="button" class="hdr-btn primary" style="height:26px;font-size:10px;" onclick="openCalibModal(activeEditSlot)">🎛️ Cek &amp; Push GLB</button>
+    </div>
+  </div>
+
+  <!-- KAPSUL POP-UP KAMERA & ZOOM KANAN BAWAH RINGKAS -->
+  <div class="cam-capsule-wrap" onclick="event.stopPropagation()">
+    <div class="cam-popup-menu" id="camPopupMenu">
+      <div class="cam-pop-grid">
+        <button type="button" class="cam-pop-btn" onclick="setCameraPreset('iso')" title="Sudut Isometrik">ISO</button>
+        <button type="button" class="cam-pop-btn" onclick="setCameraPreset('top')" title="Tampak Atas">TOP</button>
+        <button type="button" class="cam-pop-btn" onclick="setCameraPreset('front')" title="Tampak Depan">FRT</button>
+        <button type="button" class="cam-pop-btn" onclick="setCameraPreset('side')" title="Tampak Samping">SIDE</button>
+      </div>
+      <div class="cam-pop-grid">
+        <button type="button" class="cam-pop-btn" onclick="zoomCamera(0.84)" title="Zoom In">🔍+</button>
+        <button type="button" class="cam-pop-btn" onclick="zoomCamera(1.18)" title="Zoom Out">🔍−</button>
+      </div>
+    </div>
+    <div class="cam-capsule-pill">
+      <button type="button" class="cam-cap-btn" onclick="setCameraPreset('iso')" title="Reset Sudut Isometrik">ISO</button>
+      <div class="cam-cap-div"></div>
+      <button type="button" class="cam-cap-btn cam-cap-trigger" id="camCapsuleTrigger" onclick="toggleCamPopup(event)" title="Sudut Kamera & Zoom">🎥 ▴</button>
+    </div>
+  </div>
+
+  <div class="comp-popup" id="compInfoPopup">
+    <span id="compInfoText">Komponen terpilih</span>
+    <button type="button" id="btnPopupExplore" class="hdr-btn success" style="height:24px;padding:0 7px;font-size:10px;" onclick="openAssetExplorerModal()">🗂️ Explore Assets</button>
+    <button type="button" id="btnPopupTransform" class="hdr-btn primary" style="height:24px;padding:0 7px;font-size:10px;" onclick="openFloatingTfHud()">📐 Transform</button>
+    <button type="button" style="background:none;border:none;color:#94a3b8;font-weight:800;cursor:pointer;" onclick="hideCompPopup()">✕</button>
+  </div>
+
+  <div class="bottom-hud">
+    <div>
+      <div class="hud-title" id="hudDesignName">Soccer_Bot_4WD</div>
+      <div class="hud-sub" id="hudSpecsText">165 × 175 × 3.0 mm • 4WD • Vertical Wall T-Slot</div>
+    </div>
+    <div class="hud-badges">
+      <span class="hud-pill" id="hudAssetsBadge" style="cursor:pointer;" onclick="openAssetExplorerModal()" title="Klik untuk menelusuri database GLB di folder assets/">📦 Auto-Sync Assets</span>
+      <span class="hud-pill" id="hudWallBadge">🧱 0 Dinding</span>
+      <span class="hud-pill" id="hudCornerBadge">🔩 T-Slot Sudut</span>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL EXPLORE ASSETS (DATABASE GLB DI GITHUB FOLDER ASSETS/) -->
+<div class="modal-backdrop" id="assetExplorerModal" onclick="if(event.target===this)closeAssetExplorerModal()">
+  <div class="modal-box" style="max-width:460px;">
+    <div class="modal-header">
+      <span id="assetExplorerTitle">🗂️ Explore Database GLB (assets/)</span>
+      <button type="button" class="hdr-btn" style="height:28px;padding:0 8px;" onclick="closeAssetExplorerModal()">✕</button>
+    </div>
+    <div class="grid-2">
+      <div class="field">
+        <label>Slot Komponen Target</label>
+        <select id="explorerSlotSelect" onchange="selectExplorerSlot(this.value)"></select>
+      </div>
+      <div class="field">
+        <label>Filter Nama File .GLB</label>
+        <input type="text" id="explorerSearchInput" placeholder="Cari jga25, wheel, esp32..." oninput="filterExplorerAssets()">
+      </div>
+    </div>
+    <div class="grid-2">
+      <div class="field"><label>GitHub Repo (owner/repo)</label><input type="text" id="explorerGhRepo" placeholder="dreborn2k/RoboCad"></div>
+      <div class="field"><label>Branch</label><input type="text" id="explorerGhBranch" value="main"></div>
+    </div>
+    <div class="field">
+      <label>GitHub Token (Opsional — Wajib jika Repo Private / Rate Limit)</label>
+      <input type="password" id="explorerGhToken" placeholder="ghp_xxxx atau github_pat_xxxx">
+    </div>
+    <div style="display:flex;gap:6px;">
+      <button type="button" class="hdr-btn primary" style="flex:1;height:32px;" onclick="fetchGitHubAssetsList(true)">🔄 Refresh Folder assets/</button>
+      <button type="button" class="hdr-btn success" style="height:32px;" onclick="autoSyncAllAssetsFromDatabase(true)">⚡ Auto-Sync Semua</button>
+    </div>
+    <div class="saved-list" id="assetExplorerList" style="max-height:220px;">
+      <div class="spec-box">Memuat daftar file .glb dari folder assets/...</div>
+    </div>
+    <div class="spec-box" id="assetExplorerStatus" style="font-size:10px;">Klik file .glb di atas untuk langsung memasangnya ke komponen 3D.</div>
+  </div>
+</div>
+
+<!-- CLOUD MODAL -->
+<div class="modal-backdrop" id="cloudModal3D" onclick="if(event.target===this)closeCloudModal3D()">
+  <div class="modal-box">
+    <div class="modal-header"><span>☁️ Open from Cloud (Folder Save/)</span><button type="button" class="hdr-btn" style="height:28px;padding:0 8px;" onclick="closeCloudModal3D()">✕</button></div>
+    <div class="grid-2">
+      <div class="field"><label>GitHub Owner</label><input type="text" id="ghOwner3D" placeholder="username"></div>
+      <div class="field"><label>Repository</label><input type="text" id="ghRepo3D" placeholder="RoboCad"></div>
+    </div>
+    <button type="button" class="hdr-btn primary" onclick="fetchCloudDesigns3D()">🔄 Muat Daftar Desain</button>
+    <div class="saved-list" id="cloudList3D"><div class="spec-box">Klik "Muat Daftar Desain" untuk mengambil file dari folder Save/.</div></div>
+  </div>
+</div>
+
+<!-- MODAL CEK 3D KOMPONEN & PUSH GLB KE GITHUB PAGES -->
+<div class="modal-backdrop" id="custom3DModal" onclick="if(event.target===this)closeCalibModal()">
+  <div class="calib-modal">
+    <div class="calib-head">
+      <span>🎛️ Kalibrasi Objek 3D &amp; Auto-Push GitHub Pages</span>
+      <button type="button" class="hdr-btn" style="height:28px;padding:0 9px;" onclick="closeCalibModal()">✕</button>
+    </div>
+
+    <div class="calib-body">
+      <div class="calib-preview-wrap">
+        <div class="calib-top-pill" id="calibRefPill">REF (X×Y×Z): 52.0 × 25.0 × 25.0 mm</div>
+        <canvas id="calibCanvas"></canvas>
+        <div class="calib-axis-legend">
+          <span style="color:#f87171;">■ X: Sumbu Komponen</span> • <span style="color:#4ade80;">■ Y: Dpn/Blkg</span> • <span style="color:#60a5fa;">■ Z: Ketinggian</span>
+        </div>
+        <div class="calib-badge-info" id="calibDimNote">
+          Kotak Biru: <b>Body Motor 52 × 25 × 25 mm</b> • Tahan tombol −/+ untuk geser kontinu.
+        </div>
+      </div>
+
+      <div class="calib-controls">
+        <div class="c-group">
+          <div class="c-title">
+            <span>1. Pilih Komponen &amp; File 3D</span>
+            <span class="tf-sync-badge" id="modalTfCountBadge">4× Unit Ukuran Sama</span>
+          </div>
+          <div class="c-field">
+            <select id="calibSlotSelect" onchange="selectEditSlot(this.value)"></select>
+          </div>
+          <div class="c-row-2">
+            <div class="c-field">
+              <label>Unggah Model (.GLB / .STEP)</label>
+              <button type="button" class="hdr-btn" style="height:32px;width:100%;justify-content:flex-start;overflow:hidden;" onclick="triggerCustom3DUpload(activeEditSlot)">
+                <span>📁</span>
+                <span id="calibFileNameLabel" style="overflow:hidden;text-overflow:ellipsis;">Pilih File 3D...</span>
+              </button>
+            </div>
+            <div class="c-field">
+              <label>Database GitHub (./assets/)</label>
+              <button type="button" class="hdr-btn primary" style="height:32px;width:100%;" onclick="openAssetExplorerModal(activeEditSlot)">
+                <span>🗂️ Jelajahi GLB</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="c-group">
+          <div class="c-title">
+            <span>2. Orientasi Rotasi, Skala &amp; Offset</span>
+            <div style="display:flex;align-items:center;gap:6px;">
+              <label style="font-size:10px;color:var(--text-muted);display:inline-flex;align-items:center;gap:4px;cursor:pointer;">
+                <input type="checkbox" id="chkCalibDimBox" checked onchange="renderCalibPreview()" style="width:13px;height:13px;accent-color:var(--accent);">
+                <span>Dimension Box</span>
+              </label>
+              <button type="button" class="c-mini-btn" style="height:24px;padding:0 8px;" onclick="resetSlotTransform(activeEditSlot)">↺ Reset</button>
+            </div>
+          </div>
+
+          <!-- PEMILIH LANGKAH (STEP SELECTOR: HALUS / NORMAL / CEPAT) -->
+          <div class="step-mode-bar">
+            <div class="step-mode-pills">
+              <button type="button" class="step-mode-btn" data-step-preset="fine" onclick="setStepPreset('fine')">Halus</button>
+              <button type="button" class="step-mode-btn active" data-step-preset="normal" onclick="setStepPreset('normal')">Normal</button>
+              <button type="button" class="step-mode-btn" data-step-preset="coarse" onclick="setStepPreset('coarse')">Cepat</button>
+            </div>
+            <span class="step-mode-hint" id="stepModeHintText">15° | 0.05× | 0.5mm</span>
+          </div>
+
+          <!-- BARIS ROTASI DENGAN STEPPER −/+ PRESS-AND-HOLD & DRO READ-ONLY -->
+          <div class="c-row-3">
+            <div class="c-field">
+              <label>Rotate X (Sumbu °)</label>
+              <div class="stepper-wrap">
+                <button type="button" class="step-btn" data-hold-prop="rx" data-hold-dir="-1">−</button>
+                <input type="text" id="modalTfRotX" class="dro-input" readonly value="0°" data-dro-prop="rx" title="Ketuk 2× untuk ketik manual">
+                <button type="button" class="step-btn" data-hold-prop="rx" data-hold-dir="1">+</button>
+              </div>
+            </div>
+            <div class="c-field">
+              <label>Rotate Y (Dpn/Blkg °)</label>
+              <div class="stepper-wrap">
+                <button type="button" class="step-btn" data-hold-prop="ry" data-hold-dir="-1">−</button>
+                <input type="text" id="modalTfRotY" class="dro-input" readonly value="0°" data-dro-prop="ry" title="Ketuk 2× untuk ketik manual">
+                <button type="button" class="step-btn" data-hold-prop="ry" data-hold-dir="1">+</button>
+              </div>
+            </div>
+            <div class="c-field">
+              <label>Rotate Z (Tinggi °)</label>
+              <div class="stepper-wrap">
+                <button type="button" class="step-btn" data-hold-prop="rz" data-hold-dir="-1">−</button>
+                <input type="text" id="modalTfRotZ" class="dro-input" readonly value="0°" data-dro-prop="rz" title="Ketuk 2× untuk ketik manual">
+                <button type="button" class="step-btn" data-hold-prop="rz" data-hold-dir="1">+</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- BARIS SKALA DENGAN STEPPER −/+ PRESS-AND-HOLD & DRO READ-ONLY -->
+          <div class="c-row-3">
+            <div class="c-field">
+              <label>Scale X (Sumbu)</label>
+              <div class="stepper-wrap">
+                <button type="button" class="step-btn" data-hold-prop="sx" data-hold-dir="-1">−</button>
+                <input type="text" id="modalTfScaleX" class="dro-input" readonly value="1.00" data-dro-prop="sx" title="Ketuk 2× untuk ketik manual">
+                <button type="button" class="step-btn" data-hold-prop="sx" data-hold-dir="1">+</button>
+              </div>
+            </div>
+            <div class="c-field">
+              <label>Scale Y (Dpn/Blkg)</label>
+              <div class="stepper-wrap">
+                <button type="button" class="step-btn" data-hold-prop="sy" data-hold-dir="-1">−</button>
+                <input type="text" id="modalTfScaleY" class="dro-input" readonly value="1.00" data-dro-prop="sy" title="Ketuk 2× untuk ketik manual">
+                <button type="button" class="step-btn" data-hold-prop="sy" data-hold-dir="1">+</button>
+              </div>
+            </div>
+            <div class="c-field">
+              <label>Scale Z (Tinggi)</label>
+              <div class="stepper-wrap">
+                <button type="button" class="step-btn" data-hold-prop="sz" data-hold-dir="-1">−</button>
+                <input type="text" id="modalTfScaleZ" class="dro-input" readonly value="1.00" data-dro-prop="sz" title="Ketuk 2× untuk ketik manual">
+                <button type="button" class="step-btn" data-hold-prop="sz" data-hold-dir="1">+</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- BARIS OFFSET DENGAN STEPPER −/+ PRESS-AND-HOLD & DRO READ-ONLY -->
+          <div class="c-row-3">
+            <div class="c-field">
+              <label>Offset X (Sumbu mm)</label>
+              <div class="stepper-wrap">
+                <button type="button" class="step-btn" data-hold-prop="px" data-hold-dir="-1">−</button>
+                <input type="text" id="modalTfPosX" class="dro-input" readonly value="0.0" data-dro-prop="px" title="Ketuk 2× untuk ketik manual">
+                <button type="button" class="step-btn" data-hold-prop="px" data-hold-dir="1">+</button>
+              </div>
+            </div>
+            <div class="c-field">
+              <label>Offset Y (Dpn/Blkg mm)</label>
+              <div class="stepper-wrap">
+                <button type="button" class="step-btn" data-hold-prop="py" data-hold-dir="-1">−</button>
+                <input type="text" id="modalTfPosY" class="dro-input" readonly value="0.0" data-dro-prop="py" title="Ketuk 2× untuk ketik manual">
+                <button type="button" class="step-btn" data-hold-prop="py" data-hold-dir="1">+</button>
+              </div>
+            </div>
+            <div class="c-field">
+              <label>Offset Z (Tinggi mm)</label>
+              <div class="stepper-wrap">
+                <button type="button" class="step-btn" data-hold-prop="pz" data-hold-dir="-1">−</button>
+                <input type="text" id="modalTfPosZ" class="dro-input" readonly value="0.0" data-dro-prop="pz" title="Ketuk 2× untuk ketik manual">
+                <button type="button" class="step-btn" data-hold-prop="pz" data-hold-dir="1">+</button>
+              </div>
+            </div>
+          </div>
+          <div style="font-size:9.5px;color:var(--text-muted);text-align:center;">
+            💡 Tahan tombol <b>−</b> / <b>+</b> (&gt;0.35 dtk) untuk geser kontinu • Ketuk 2× kotak angka untuk ketik manual
+          </div>
+        </div>
+
+        <div class="gh-sync-box">
+          <div class="c-title">
+            <span>3. Direct Push ke GitHub Repo (./assets/)</span>
+            <span style="font-family:var(--font-mono);font-size:9.5px;">GITHUB API</span>
+          </div>
+          <div class="c-row-2">
+            <div class="c-field"><label>Repository (owner/repo)</label><input type="text" id="calibGhRepo" placeholder="dreborn2k/RoboCad"></div>
+            <div class="c-field"><label>Branch</label><input type="text" id="calibGhBranch" value="main"></div>
+          </div>
+          <div class="c-field">
+            <label>GitHub Token (PAT - Contents: Read &amp; Write)</label>
+            <input type="password" id="calibGhToken" placeholder="github_pat_xxxx atau ghp_xxxx">
+          </div>
+          <div class="asset-save-note">
+            Target file di repo: <code id="calibTargetRepoFile">assets/jga25_370.glb</code> (Otomatis commit &amp; deploy GitHub Pages)
+          </div>
+          <div class="c-row-2">
+            <button type="button" class="hdr-btn gh" id="btnPushGlbGitHub" style="height:32px;width:100%;" onclick="pushCalibratedAssetToGitHub()">🚀 Push GLB ke GitHub</button>
+            <button type="button" class="hdr-btn success" style="height:32px;width:100%;" onclick="downloadCalibratedGLB()">💾 Download .GLB</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="calib-foot">
+      <div style="display:flex;gap:6px;flex-wrap:wrap;">
+        <button type="button" class="hdr-btn" onclick="exportCalibrationJSON()">📤 Export JSON</button>
+        <button type="button" class="hdr-btn" onclick="document.getElementById('calibJsonImportInput').click()">📂 Import JSON</button>
+      </div>
+      <button type="button" class="hdr-btn primary" onclick="closeCalibModal()">✓ Terapkan ke Robot 3D</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast">Notifikasi</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/exporters/GLTFExporter.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/occt-import-js@0.0.12/dist/occt-import-js.js"></script>
+<script src="js/viewer_3d.js"></script>
+</body>
+</html>
