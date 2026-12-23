@@ -926,6 +926,16 @@ function buildVerticalWalls3D(walls, deckTopZ, deckThick, explodeOffset) {
 
   walls.forEach(w => {
     if (w.visible === false || !Array.isArray(w.points) || w.points.length < 2) return;
+    // Explode: tiap segmen dinding bergeser sendiri menjauhi titik tengah dinding (agar A, B, C... terpisah satu sama lain)
+    const wcx = w.points.reduce((a, q) => a + q.x, 0) / w.points.length, wcy = w.points.reduce((a, q) => a + q.y, 0) / w.points.length;
+    const explodeVec = (mx, my, ux, uy) => {
+      if (!(explodeOffset > 0)) return { x: 0, y: 0 };
+      let dx = mx - wcx, dy = my - wcy, dl = Math.hypot(dx, dy);
+      if (dl < 1.5) { dx = mx; dy = my; dl = Math.hypot(dx, dy); }          // dinding lurus / satu segmen: menjauhi pusat sasis
+      if (dl < 1.5) { dx = -uy; dy = ux; dl = 1; }
+      const k = explodeOffset * 0.6 / dl;
+      return { x: dx * k, y: dy * k };
+    };
     const thick = parseFloat(w.thickness) || 3;
     const clear = parseFloat(w.clearance) || 0.2;
     const wallH = parseFloat(w.height) || 25;
@@ -971,6 +981,7 @@ function buildVerticalWalls3D(walls, deckTopZ, deckThick, explodeOffset) {
       const effLen = Math.max(2, rawLen - trimStart - trimEnd);
       const effC0 = { x: c0.x + ux * trimStart, y: c0.y + uy * trimStart };
 
+      const exv = explodeVec(effC0.x + ux * effLen / 2, effC0.y + uy * effLen / 2, ux, uy);
       const shape = new THREE.Shape();
       shape.moveTo(0, 0);
 
@@ -1046,7 +1057,7 @@ function buildVerticalWalls3D(walls, deckTopZ, deckThick, explodeOffset) {
             hardwareMat
           );
           const wx = effC0.x + ux * mid, wy = effC0.y + uy * mid;
-          bolt.position.set(wx, deckTopZ + explodeOffset * 1.3 + (bLen - deckThick) / 2, -wy);
+          bolt.position.set(wx + exv.x, deckTopZ + explodeOffset * 1.3 + (bLen - deckThick) / 2, -(wy + exv.y));
           bolt.userData.partLabel = "Baut & Mur T-Slot M3 (Vertical Wall)";
           layerGroups.hardware.add(bolt);
         }
@@ -1091,7 +1102,7 @@ function buildVerticalWalls3D(walls, deckTopZ, deckThick, explodeOffset) {
       const mesh = new THREE.Mesh(geo, wallMat);
       mesh.castShadow = true;
       mesh.receiveShadow = true;
-      mesh.position.set(effC0.x, deckTopZ + explodeOffset * 1.3, -effC0.y);
+      mesh.position.set(effC0.x + exv.x, deckTopZ + explodeOffset * 1.3, -(effC0.y + exv.y));
       mesh.rotation.y = Math.atan2(uy, ux);
       mesh.userData.partLabel = `${w.name || "Vertical Wall"} (${effLen.toFixed(1)}×${wallH}×${thick} mm • ${jType.toUpperCase()})`;
       layerGroups.walls.add(mesh);
@@ -1104,8 +1115,17 @@ function buildVerticalWalls3D(walls, deckTopZ, deckThick, explodeOffset) {
     const cBolt = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.5, boltLen, 10), hardwareMat);
     cBolt.rotation.z = Math.PI / 2;
     cBolt.rotation.y = Math.atan2(cb.uy, cb.ux);
-    const bx = cb.x + cb.ux * (boltLen / 2 - cb.thickB / 2);
-    const by = cb.y + cb.uy * (boltLen / 2 - cb.thickB / 2);
+    let bx = cb.x + cb.ux * (boltLen / 2 - cb.thickB / 2);
+    let by = cb.y + cb.uy * (boltLen / 2 - cb.thickB / 2);
+    if (explodeOffset > 0) {                                           // ikut posisi rata-rata dua segmen yang disambung
+      let ow = null, bd = 1e9;
+      walls.forEach(w => { if (w.visible === false || !Array.isArray(w.points)) return; w.points.forEach(q => { const d = Math.hypot(q.x - cb.x, q.y - cb.y); if (d < bd) { bd = d; ow = w; } }); });
+      if (ow) {
+        const wcx = ow.points.reduce((a, q) => a + q.x, 0) / ow.points.length, wcy = ow.points.reduce((a, q) => a + q.y, 0) / ow.points.length;
+        let dx = cb.x - wcx, dy = cb.y - wcy, dl = Math.hypot(dx, dy);
+        if (dl >= 1.5) { bx += dx / dl * explodeOffset * 0.6; by += dy / dl * explodeOffset * 0.6; }
+      }
+    }
     cBolt.position.set(bx, deckTopZ + explodeOffset * 1.3 + cb.wallH * 0.5, -by);
     cBolt.userData.partLabel = "Baut & Mur T-Slot Sudut 45°/90° (M3)";
     layerGroups.hardware.add(cBolt);
@@ -1146,9 +1166,13 @@ function buildRobot3D(design) {
   const wallsList = polys.verticalWalls || design.verticalWalls || [];
   buildVerticalWalls3D(wallsList, deckTopZ, thickness, explodeDist);
 
+  // Deck 2 (dan modul di atasnya) naik cukup tinggi agar tidak lagi menyatu dengan ujung atas dinding vertikal
+  const spHx = parseFloat(inp.spacerHeight) || 25;
+  const wallTopMax = wallsList.filter(w => w.visible !== false).reduce((m, w) => Math.max(m, (parseFloat(w.height) || 25) + (w.upperJoin ? thickness : 0)), 0);
+  const upperExtra = explodeDist > 0 ? Math.max(0, wallTopMax + 2 - spHx - explodeDist * 0.5) * Math.min(1, explodeDist / 2) : 0;
   if (polys.upper && inp.stackedChassis) {
     const spH = parseFloat(inp.spacerHeight) || 25;
-    const upperTopZ = deckTopZ + spH + thickness + explodeDist * 1.8;
+    const upperTopZ = deckTopZ + spH + thickness + explodeDist * 1.8 + upperExtra;
     const upperMesh = createExtrudedPlateMesh(polys.upper.outer, polys.upper.cutouts, polys.upper.holes, thickness, plateMat);
     upperMesh.position.y = upperTopZ;
     upperMesh.userData.partLabel = `Plat Sasis Atas / Deck 2 (+${spH} mm)`;
@@ -1159,7 +1183,7 @@ function buildRobot3D(design) {
     (polys.upper.holes || []).forEach(h => {
       if (!h.isSpacer) return;
       const spMesh = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 2.6, spH, 6), spMat);
-      spMesh.position.set(h.x, deckTopZ + spH / 2 + explodeDist * 0.9, -h.y);
+      spMesh.position.set(h.x, deckTopZ + spH / 2 + explodeDist * 0.9 + upperExtra * 0.5, -h.y);
       spMesh.userData.partLabel = `Spacer Kuningan M3 (${spH} mm)`;
       layerGroups.hardware.add(spMesh);
     });
@@ -1216,7 +1240,7 @@ function buildRobot3D(design) {
   (lay.elecBoxes || []).forEach(eb => {
     const spH = parseFloat(inp.spacerHeight) || 25;
     const baseZ = (inp.stackedChassis && eb.deckLevel === "upper")
-      ? (deckTopZ + spH + thickness + explodeDist * 2.1)
+      ? (deckTopZ + spH + thickness + explodeDist * 2.1 + upperExtra)
       : (deckTopZ + explodeDist * 0.75);
     const modMesh = createElectronicModuleMesh(eb.key, eb.w, eb.l);
     modMesh.position.set(eb.cx, baseZ, -eb.cy);
