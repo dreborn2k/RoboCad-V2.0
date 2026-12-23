@@ -54,7 +54,7 @@ wallGridStep = 5,
 wallSnapChassis = true,
 wallSnappedActive = false,
 wallSnapSegment = null;
-let chSel = new Set(), chMulti = false, chBlank = false, customChassisPoly = null, chDrawActive = false, chSelPt = -1, chSnapNote = "";
+let chGridSnap = true, chSel = new Set(), chMulti = false, chBlank = false, customChassisPoly = null, chDrawActive = false, chSelPt = -1, chSnapNote = "";
 
 function hexToRgba(hex, alpha = 0.28) {
   const clean = (hex || "#10b981").replace("#", "").trim();
@@ -3365,6 +3365,7 @@ function setWallCursorFromTap(wPos) {
   wallSnappedActive = false; wallSnapSegment = null;
 
   if (chDrawActive) {
+    if (chGridSnap) { nx = chGridRound(wPos.x); ny = chGridRound(wPos.y); } else { nx = +wPos.x.toFixed(1); ny = +wPos.y.toFixed(1); }
     if (wallSnapChassis) { const sn = chSnapDraft({ x: nx, y: ny }, Math.max(1.5, 8 / Math.max(0.6, view.zoom))); nx = sn.x; ny = sn.y; wallSnappedActive = sn.hit; }
     if ($("wallSnapBtn")) $("wallSnapBtn").classList.toggle("snapped", wallSnappedActive);
     if (Math.hypot(nx - wallCursor.x, ny - wallCursor.y) <= 1.2) { confirmWallPoint(); return; }
@@ -3439,7 +3440,8 @@ function moveWallCursor(dx, dy) {
   const rawX = +(wallCursor.x + dx * wallGridStep).toFixed(2), rawY = +(wallCursor.y + dy * wallGridStep).toFixed(2);
   let nx = rawX, ny = rawY; wallSnappedActive = false; wallSnapSegment = null;
   if (chDrawActive) {
-    if (wallSnapChassis) { const sn = chSnapDraft({ x: rawX, y: rawY }, Math.max(1.2, wallGridStep * 0.6)); nx = sn.x; ny = sn.y; wallSnappedActive = sn.hit; }
+    if (chGridSnap) { nx = chGridRound(wallCursor.x + dx * wallGridStep); ny = chGridRound(wallCursor.y + dy * wallGridStep); } else { nx = rawX; ny = rawY; }
+    if (wallSnapChassis) { const sn = chSnapDraft({ x: nx, y: ny }, Math.max(1.2, wallGridStep * 0.6)); nx = sn.x; ny = sn.y; wallSnappedActive = sn.hit; }
     $("wallSnapBtn").classList.toggle("snapped", wallSnappedActive);
     wallCursor = { x: nx, y: ny }; updateWallJoyUI(); renderCAD();
     return;
@@ -3503,7 +3505,7 @@ function finishWallDraw() {
   showToast(`🧱 ${name} berhasil dibuat!`);
 }
 function cancelWallDraw() {
-  if (chDrawActive) { chDrawActive = false; chSnapNote = ""; if ($("wallJoyBuildBtn")) $("wallJoyBuildBtn").textContent = "✓ Build"; if ($("chMirrorRow")) $("chMirrorRow").style.display = "none"; const am = document.querySelector("#wallJoyPad .wall-align-mini"); if (am) am.style.display = ""; chRefreshPointUI(); }
+  if (chDrawActive) { chDrawActive = false; chSnapNote = ""; if ($("wallJoyBuildBtn")) $("wallJoyBuildBtn").textContent = "✓ Build"; if ($("chGridBtn")) $("chGridBtn").style.display = "none"; if ($("chMirrorRow")) $("chMirrorRow").style.display = "none"; const am = document.querySelector("#wallJoyPad .wall-align-mini"); if (am) am.style.display = ""; chRefreshPointUI(); }
   wallDrawActive = false; wallJoyPanMode = false; wallDraftPoints = []; wallDraftAligns = []; wallSnappedActive = false; wallSnapSegment = null;
   canvas.classList.remove("wall-tap-mode");
   $("wallJoyPad").classList.remove("visible");
@@ -3878,6 +3880,14 @@ function chCommit(recenter = true) {
 }
 
 /* ---- Mode gambar (memakai D-Pad yang sama dengan Gambar Dinding) ---- */
+function chToggleGrid() {
+  chGridSnap = !chGridSnap;
+  const b = $("chGridBtn"); if (b) b.classList.toggle("active", chGridSnap);
+  if (chGridSnap) { const g = wallGridStep || 5; wallCursor = { x: Math.round(wallCursor.x / g) * g, y: Math.round(wallCursor.y / g) * g }; }
+  showToast(chGridSnap ? `▦ Snap Grid aktif (${wallGridStep} mm). Ubah ukuran di pilihan step.` : "Snap Grid mati: titik bebas (0,1 mm).");
+  updateWallJoyUI(); renderCAD();
+}
+function chGridRound(v) { const g = wallGridStep || 5; return +(Math.round(v / g) * g).toFixed(3); }
 function chMirrorMode() { const el = $("chMirrorMode"); return el ? el.value : "none"; }
 function chMinPts() { return chMirrorMode() === "none" ? 3 : 2; }
 /* Garis simetri = garis tengah sasis: sumbu Y (x = 0) untuk "vertical", sumbu X (y = 0) untuk "horizontal". Rantai terbuka digandakan lalu disambung menjadi kontur utuh. */
@@ -3924,7 +3934,7 @@ function startChassisDraw() {
   $("wallPanModeBtn").classList.remove("active");
   $("wallJoyPad").classList.add("visible");
   $("wallJoyBuildBtn").disabled = true; $("wallJoyBuildBtn").textContent = chMirrorMode() === "none" ? "✓ Tutup & Bangun" : "✓ Mirror & Bangun";
-  if ($("chMirrorRow")) $("chMirrorRow").style.display = "flex"; const am = document.querySelector("#wallJoyPad .wall-align-mini"); if (am) am.style.display = "none";
+  if ($("chGridBtn")) { $("chGridBtn").style.display = ""; $("chGridBtn").classList.toggle("active", chGridSnap); } if ($("chMirrorRow")) $("chMirrorRow").style.display = "flex"; const am = document.querySelector("#wallJoyPad .wall-align-mini"); if (am) am.style.display = "none";
   $("wallUndoBtn").disabled = true; $("wallCancelBtn").disabled = false;
   updateWallJoyUI(); renderCAD();
   showToast("✏️ Gambar sasis: ketuk titik di kanvas, tekan OK untuk mengunci. Ketuk titik pertama (atau Tutup & Bangun) untuk menutup kontur.");
@@ -4114,7 +4124,7 @@ function chPointerMove(wPos, free) {
   const P = customChassisPoly, n = P.length, ref = chDragState.ref, single = chDragState.base.length === 1;
   let x = wPos.x, y = wPos.y;
   if (!free) {
-    x = Math.round(x * 2) / 2; y = Math.round(y * 2) / 2;
+    if (chGridSnap) { x = chGridRound(x); y = chGridRound(y); } else { x = Math.round(x * 2) / 2; y = Math.round(y * 2) / 2; }
     if (single) { const tol = 5 / Math.max(0.3, view.zoom); [P[(ref - 1 + n) % n], P[(ref + 1) % n]].forEach(q => { if (Math.abs(q.x - wPos.x) < tol) x = q.x; if (Math.abs(q.y - wPos.y) < tol) y = q.y; }); }
   }
   const dx = x - chDragState.start.x, dy = y - chDragState.start.y;
@@ -4151,6 +4161,10 @@ function drawCustomChassisOverlay() {
       ctx.strokeStyle = "rgba(244,114,182,0.55)"; ctx.lineWidth = 1.2 / z; ctx.setLineDash([4 / z, 3 / z]); ctx.stroke(); ctx.setLineDash([]);
       ctx.beginPath(); ctx.moveTo(pts[0].x, pts[0].y); pts.forEach(q => ctx.lineTo(q.x, q.y)); ctx.lineTo(wallCursor.x, wallCursor.y); ctx.closePath();
       ctx.fillStyle = "rgba(244,114,182,0.10)"; ctx.fill();
+    }
+    if (chGridSnap) {   // titik grid snap di sekitar kursor
+      const g = wallGridStep || 5; ctx.fillStyle = "rgba(148,163,184,0.55)";
+      for (let i = -3; i <= 3; i++) for (let j = -3; j <= 3; j++) { ctx.beginPath(); ctx.arc(Math.round(wallCursor.x / g) * g + i * g, Math.round(wallCursor.y / g) * g + j * g, 1.1 / z, 0, Math.PI * 2); ctx.fill(); }
     }
     pts.forEach((q, i) => { ctx.beginPath(); ctx.arc(q.x, q.y, (i === 0 ? 6 : 4) / z, 0, Math.PI * 2); ctx.fillStyle = i === 0 ? "#fbbf24" : "#f472b6"; ctx.fill(); ctx.lineWidth = 1 / z; ctx.strokeStyle = "#0f172a"; ctx.stroke(); });
     ctx.beginPath(); ctx.arc(wallCursor.x, wallCursor.y, 5 / z, 0, Math.PI * 2); ctx.strokeStyle = wallSnappedActive ? "#34d399" : "#f8fafc"; ctx.lineWidth = 1.6 / z; ctx.stroke();
