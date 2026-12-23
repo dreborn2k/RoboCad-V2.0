@@ -80,7 +80,7 @@
           <div class="section-title"><span>Dimensi &amp; Bentuk Plat</span></div>
           <div class="grid-2">
             <div class="field"><label>Kategori Lomba</label><select id="robotRole" onchange="onRoleSelect()"><option value="soccer" selected>⚽ Soccer Bot</option><option value="line_follower">〰️ Line Follower</option><option value="sumo">🛡️ Sumo Bot</option></select></div>
-            <div class="field"><label>Bentuk Sasis</label><select id="chassisShape" onchange="onShapeSelect()"><option value="square">Persegi Siku (90°)</option><option value="chamfer" selected>Persegi Chamfer</option><option value="rounded">Rounded Fillet</option><option value="oval">Oval / Aerodinamis</option><option value="tapered">Tapered Depan</option><option value="lf_tbone">〰️ T-Bone / Neck LF</option></select></div>
+            <div class="field"><label>Bentuk Sasis</label><select id="chassisShape" onchange="onShapeSelect()"><option value="square">Persegi Siku (90°)</option><option value="chamfer" selected>Persegi Chamfer</option><option value="rounded">Rounded Fillet</option><option value="oval">Oval / Aerodinamis</option><option value="tapered">Tapered Depan</option><option value="lf_tbone">〰️ T-Bone / Neck LF</option><option value="custom">✏️ Gambar Bebas</option></select></div>
           </div>
           <div class="grid-2">
             <div class="field"><label id="lblChassisLength">Panjang Sasis (mm)</label><input type="number" id="chassisLength" value="175" min="60" max="400" step="1" data-step="5" oninput="onParamChange()"></div>
@@ -89,6 +89,24 @@
           <div class="grid-2">
             <div class="field"><label>Tebal Plat (mm)</label><select id="chassisThickness" onchange="onParamChange()"><option value="1.6">1.6 mm (FR4 PCB)</option><option value="2.0">2.0 mm (Alu/Akrilik)</option><option value="3.0" selected>3.0 mm (Akrilik/G10)</option><option value="4.0">4.0 mm (Polycarb)</option><option value="5.0">5.0 mm (Heavy)</option></select></div>
             <div class="field"><label>Radius Sudut</label><input type="number" id="cornerRadius" value="12" min="0" max="45" step="1" data-step="2" oninput="onParamChange()"></div>
+          </div>
+          <button type="button" class="btn btn-primary" id="chDrawQuickBtn" onclick="startChassisDraw()" title="Gambar kontur sasis sendiri titik demi titik">✏️ Gambar Sasis (Bebas)</button>
+          <div id="customShapeBox" style="display:none;flex-direction:column;gap:6px;">
+            <div class="grid-2">
+              <button type="button" class="btn btn-primary" id="chDrawBtn" onclick="startChassisDraw()">✏️ Gambar Sasis</button>
+              <button type="button" class="btn" onclick="chResetToStandard()">↺ Kembali ke Bentuk Standar</button>
+            </div>
+            <div class="field"><label>Titik Sasis (seret titik di kanvas, atau pilih di sini)</label><select id="chPtSelect" onchange="chSelectPoint(this.value)"></select></div>
+            <div class="grid-2">
+              <div class="field"><label>X titik (mm)</label><input type="number" id="chPtX" step="0.5" onchange="chPtInput()"></div>
+              <div class="field"><label>Y titik (mm)</label><input type="number" id="chPtY" step="0.5" onchange="chPtInput()"></div>
+            </div>
+            <div class="grid-2">
+              <button type="button" class="btn" onclick="chInsertPoint()">＋ Sisip Titik</button>
+              <button type="button" class="btn" onclick="chDeletePoint()">− Hapus Titik</button>
+            </div>
+            <label class="check-row"><input type="checkbox" id="customApplyRadius" onchange="onParamChange()">Terapkan Radius Sudut ke semua titik gambar</label>
+            <div class="spec-box" id="chStatus">Belum ada kontur.</div>
           </div>
           <div class="field" id="taperRow" style="display:none;"><label>Rasio Lebar Depan <span class="val" id="taperVal">50%</span></label><input type="range" id="frontTaperRatio" min="30" max="90" value="50" oninput="onParamChange()"></div>
           <label class="check-row"><input type="checkbox" id="stackedChassis" onchange="onParamChange()">Sasis Tumpuk (2-Deck Upper Plate + 4× Spacer M3)</label>
