@@ -847,3 +847,26 @@ body.sim-full .sim-pid.show{display:block}
 .sim-pad span.on{background:rgba(56,189,248,.5);border-color:rgba(56,189,248,.95);color:#fff}
 body.sim-full header,body.sim-full .floating-top-bar,body.sim-full .floating-tf-hud,body.sim-full .cam-capsule-wrap,body.sim-full .comp-popup,body.sim-full .bottom-hud{display:none!important}
 body.sim-full .viewport-wrap{height:100vh;height:100dvh}
+
+/* ===== Layer detail komponen ===== */
+.layer-tree{max-height:min(44vh,340px);overflow-y:auto;overscroll-behavior:contain;margin-top:6px;padding-right:2px}
+.lt-cat{margin-bottom:6px}
+.lt-row{display:flex;align-items:center;gap:7px;padding:4px 6px;border-radius:7px;font-size:12px;color:#cbd5e1;cursor:pointer;user-select:none}
+.lt-row:hover{background:rgba(148,163,184,.12)}
+.lt-row input{accent-color:#38bdf8;width:15px;height:15px;margin:0;flex:none}
+.lt-row span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lt-head{font-weight:700;color:#e2e8f0}
+.lt-head em{font-style:normal;font-size:10px;color:#64748b}
+.lt-d1{padding-left:20px}
+.lt-d2{padding-left:36px;font-size:11.5px;color:#94a3b8}
+.lt-empty{font-size:12px;color:#64748b;padding:6px}
+.lt-acts{display:flex;gap:6px;margin-top:6px}
+.lt-acts button{font-size:10px;padding:2px 7px;border-radius:6px;border:1px solid rgba(148,163,184,.3);background:rgba(15,23,42,.6);color:#cbd5e1;cursor:pointer}
+
+/* ===== Visibilitas komponen: ikon saja (satu baris), layer detail scroll sendiri ===== */
+#menuLayers{overflow:hidden}
+#menuLayers > *{flex:none}
+#menuLayers .layer-toggle-grid{grid-template-columns:repeat(8,1fr);gap:3px}
+#menuLayers .layer-chip{height:32px;padding:0;justify-content:center;gap:0;font-size:16px;line-height:1}
+#menuLayers .layer-chip .chip-t{display:none}
+#menuLayers > .layer-tree{flex:1 1 auto;min-height:90px;max-height:min(60vh,520px);margin-top:0}
