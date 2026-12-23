@@ -44,12 +44,17 @@ Desain terakhir dikirim dari editor ke viewer lewat `localStorage` browser, jadi
 **Gambar Bebas (kontur sasis buatan sendiri)**
 
 Dipakai bila bentuk standar terlalu kaku. Caranya sama dengan Gambar Dinding.
-1. Pilih *Bentuk Sasis → ✏️ Gambar Bebas*. Bentuk yang sedang aktif langsung disalin menjadi titik yang bisa diedit. Bila belum ada kontur, mode gambar terbuka otomatis.
+1. Menu **NEW** membuka kanvas kosong dengan sumbu X dan Y sebagai acuan garis tengah. Atau pilih *Bentuk Sasis → ✏️ Gambar Bebas*. Bentuk yang sedang aktif langsung disalin menjadi titik yang bisa diedit. Bila belum ada kontur, mode gambar terbuka otomatis.
 2. Tekan **✏️ Gambar Sasis** untuk menggambar dari nol. Ketuk titik di kanvas atau geser dengan D-Pad, lalu tekan **OK** untuk mengunci. **Auto-Snap** menyejajarkan titik dengan titik sebelumnya (garis lurus horizontal atau vertikal) dan menempel ke titik awal. Ketuk titik pertama atau tekan **Tutup & Bangun** untuk menutup kontur (minimal 3 titik, garis tidak boleh bersilangan).
+   **Mirror saat menggambar:** di D-Pad ada pilihan *Mirror*. *Sumbu Vertikal* (kiri↔kanan), *Sumbu Horizontal* (atas↔bawah), atau *Keduanya* (4 kuadran). Gambar satu sisi saja (titik boleh tepat di sumbu, Auto-Snap menempelkannya ke sumbu), pratinjau sisi lain tampil ungu putus-putus, lalu tekan **Mirror & Bangun** agar langsung menjadi satu sasis utuh. Semua titik harus berada di satu sisi sumbu. Sumbu = garis tengah sasis (X=0 / Y=0).
 3. Edit: seret titik kuning di kanvas (tahan Alt untuk gerak bebas tanpa snap), ketuk titik tengah sisi untuk menyisipkan titik, atau pakai pilihan titik, kolom X/Y, **＋ Sisip Titik**, dan **− Hapus Titik** di panel.
 4. Panjang dan Lebar mengikuti bounding box kontur. Mengubah angka Panjang atau Lebar akan menskalakan kontur. Kontur selalu dipusatkan ke (0,0). Dinding vertikal dan komponen ikut bergeser sebesar yang sama.
-5. Kotak centang *Terapkan Radius Sudut ke semua titik gambar* membulatkan semua titik dengan nilai Radius Sudut. Biarkan mati bila sudut harus tetap tajam.
-6. **↺ Kembali ke Bentuk Standar** menghapus kontur gambar.
+5. **Editor Kontur** (panel di bawah kolom X/Y), standar editing polyline CAD:
+   - **Pilih:** ketuk titik atau garis di kanvas. Tahan Shift/Ctrl, atau aktifkan **Multi-Pilih** di layar sentuh, untuk memilih banyak. **Pilih Semua** dan **Batal Pilih** tersedia. Titik atau garis terpilih (cyan) bisa diseret bersama.
+   - **Hapus Terpilih**, **Putar −/+** (sudut bebas, pusat putar = pusat titik terpilih), **Mirror Kiri↔Kanan** dan **Atas↔Bawah** (terhadap garis tengah sasis), **Fillet** dan **Chamfer** (radius/jarak dalam mm, hanya pada titik terpilih), **Trim Garis Terpilih** (menghapus satu garis lalu menyambung dua garis tetangganya di titik potong).
+   - Bila tidak ada pilihan, alat berlaku untuk seluruh kontur. Setiap edit bisa di-Undo. Dinding dan komponen tidak ikut diputar atau di-mirror, hanya ikut digeser saat kontur dipusatkan ulang.
+6. Kotak centang *Terapkan Radius Sudut ke semua titik gambar* membulatkan semua titik dengan nilai Radius Sudut. Biarkan mati bila sudut harus tetap tajam.
+7. **↺ Kembali ke Bentuk Standar** menghapus kontur gambar.
 
 Kontur tersimpan bersama desain (Save/Open dan Undo). Coakan ban dibuat otomatis, namun hanya pada tepi kontur yang berada di X = ±lebar/2. Bila tepi gambar tidak sampai ke sana, gambar coakan ban sendiri. Kontur dipakai oleh DXF, SVG, nesting, Deck 2, lubang, dan viewer 3D. Check Design memeriksa kontur yang bersilangan atau terlalu sempit.
 
