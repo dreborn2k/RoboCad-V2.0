@@ -226,6 +226,38 @@ function addWireframeOverlay(mesh, colorHex = 0x38bdf8, opacity = 0.35) {
   edges.rotation.copy(mesh.rotation);
   edges.scale.copy(mesh.scale);
   layerGroups.wire.add(edges);
+  mesh.userData._ov = edges;                        // garis tepi ikut tampil/sembunyi bersama komponennya
+}
+
+/* ===== LAYER DETAIL: tiap komponen (deck, tiap dinding & segmen, roda, dinamo, modul, baut, spacer, caster) bisa di-ON/OFF ===== */
+const LAYER_CATS = [["chassis", "📐 Plat Sasis"], ["walls", "🧱 Vertical Wall"], ["wheels", "🛞 Roda & Ban"], ["motors", "⚙️ Dinamo"], ["elec", "🔋 Elektronik"], ["hardware", "🔩 Baut & Spacer"]];
+const layerReg = [];
+const layerHidden = new Set();
+try { (JSON.parse(localStorage.getItem("robocad3d_layers_v1") || "[]") || []).forEach(k => { if (typeof k === "string") layerHidden.add(k); }); } catch (e) {}
+function layerSave() { try { localStorage.setItem("robocad3d_layers_v1", JSON.stringify([...layerHidden])); } catch (e) {} }
+function layerRegister(id, label, parent) { if (!layerReg.some(r => r.id === id)) layerReg.push({ id, label, parent: parent || null }); }
+function layerTag(obj, id, label, parent, owner) {
+  if (!obj) return obj;
+  obj.userData = obj.userData || {};
+  obj.userData.layerId = id;
+  if (owner) obj.userData.layerOwner = owner;
+  layerRegister(id, label, parent);
+  return obj;
+}
+function layerIsHidden(id) {
+  if (!id) return false;
+  const parts = id.split("/");
+  for (let n = 1; n <= parts.length; n++) if (layerHidden.has(parts.slice(0, n).join("/"))) return true;
+  return false;
+}
+function applyDetailLayers() {
+  Object.keys(layerGroups).forEach(k => layerGroups[k].children.forEach(c => {
+    const u = c.userData || {};
+    if (!u.layerId) return;
+    const v = !layerIsHidden(u.layerId) && !layerIsHidden(u.layerOwner);
+    c.visible = v;
+    if (u._ov) u._ov.visible = v;
+  }));
 }
 
 function getChassisMaterial3D(matKey) {
@@ -918,7 +950,14 @@ function computeWallCornerJoints3D(walls, defaultCornerJoint = "tslot_corner") {
   return { endRoles, cornerBolts };
 }
 
+let _wallSegCounter = 0;
+function wallSegLabel3D() {          // A, B, ... Z, AA — sama dengan label panel dinding di DXF
+  let n = _wallSegCounter++, t = "";
+  do { t = String.fromCharCode(65 + (n % 26)) + t; n = Math.floor(n / 26) - 1; } while (n >= 0);
+  return t;
+}
 function buildVerticalWalls3D(walls, deckTopZ, deckThick, explodeOffset) {
+  _wallSegCounter = 0;
   if (!Array.isArray(walls) || !walls.length) return;
   const hardwareMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.25, metalness: 0.85 });
   const defaultCornerJoint = loadedDesign?.inputs?.wallCornerJoint || "tslot_corner";
@@ -928,18 +967,20 @@ function buildVerticalWalls3D(walls, deckTopZ, deckThick, explodeOffset) {
     if (w.visible === false || !Array.isArray(w.points) || w.points.length < 2) return;
     // Explode: tiap segmen dinding bergeser sendiri menjauhi titik tengah dinding (agar A, B, C... terpisah satu sama lain)
     const wcx = w.points.reduce((a, q) => a + q.x, 0) / w.points.length, wcy = w.points.reduce((a, q) => a + q.y, 0) / w.points.length;
-    const explodeVec = (mx, my, ux, uy) => {
+    const explodeVec = (mx, my, ux, uy, tabW) => {
       if (!(explodeOffset > 0)) return { x: 0, y: 0 };
       let dx = mx - wcx, dy = my - wcy, dl = Math.hypot(dx, dy);
       if (dl < 1.5) { dx = mx; dy = my; dl = Math.hypot(dx, dy); }          // dinding lurus / satu segmen: menjauhi pusat sasis
       if (dl < 1.5) { dx = -uy; dy = ux; dl = 1; }
-      const k = explodeOffset * 0.6 / dl;
+      const k = (2 * (tabW > 0 ? tabW : 8)) * Math.min(1, explodeOffset / 6) / dl;      // ofset = 2 × lebar tab
       return { x: dx * k, y: dy * k };
     };
     const thick = parseFloat(w.thickness) || 3;
     const clear = parseFloat(w.clearance) || 0.2;
     const wallH = parseFloat(w.height) || 25;
     const jType = w.jointType || "tslot";
+    const wIdx = walls.indexOf(w), wId = `walls/${wIdx}`;
+    layerRegister(wId, w.name || `Dinding ${wIdx + 1}`, "walls");
     const wallColorHex = wallColorMode === "solid"
       ? solidWallHex
       : (wallColorMode === "custom"
@@ -981,7 +1022,6 @@ function buildVerticalWalls3D(walls, deckTopZ, deckThick, explodeOffset) {
       const effLen = Math.max(2, rawLen - trimStart - trimEnd);
       const effC0 = { x: c0.x + ux * trimStart, y: c0.y + uy * trimStart };
 
-      const exv = explodeVec(effC0.x + ux * effLen / 2, effC0.y + uy * effLen / 2, ux, uy);
       const shape = new THREE.Shape();
       shape.moveTo(0, 0);
 
@@ -999,6 +1039,9 @@ function buildVerticalWalls3D(walls, deckTopZ, deckThick, explodeOffset) {
         }
       }
 
+      const segTabW = tabs.reduce((m, t) => Math.max(m, t.e - t.s), 0);
+      w._tabW = Math.max(w._tabW || 0, segTabW);
+      const exv = explodeVec(effC0.x + ux * effLen / 2, effC0.y + uy * effLen / 2, ux, uy, segTabW || w._tabW);
       tabs.forEach(tb => {
         shape.lineTo(tb.s, 0);
         shape.lineTo(tb.s, -deckThick);
@@ -1059,6 +1102,7 @@ function buildVerticalWalls3D(walls, deckTopZ, deckThick, explodeOffset) {
           const wx = effC0.x + ux * mid, wy = effC0.y + uy * mid;
           bolt.position.set(wx + exv.x, deckTopZ + explodeOffset * 1.3 + (bLen - deckThick) / 2, -(wy + exv.y));
           bolt.userData.partLabel = "Baut & Mur T-Slot M3 (Vertical Wall)";
+          layerTag(bolt, "hardware/tslot", "Baut T-Slot Dinding", "hardware", wId);
           layerGroups.hardware.add(bolt);
         }
       }
@@ -1105,6 +1149,8 @@ function buildVerticalWalls3D(walls, deckTopZ, deckThick, explodeOffset) {
       mesh.position.set(effC0.x + exv.x, deckTopZ + explodeOffset * 1.3, -(effC0.y + exv.y));
       mesh.rotation.y = Math.atan2(uy, ux);
       mesh.userData.partLabel = `${w.name || "Vertical Wall"} (${effLen.toFixed(1)}×${wallH}×${thick} mm • ${jType.toUpperCase()})`;
+      const segLbl = wallSegLabel3D();
+      layerTag(mesh, `${wId}/${segLbl}`, `Segmen ${segLbl} (${effLen.toFixed(0)} mm)`, wId);
       layerGroups.walls.add(mesh);
       addWireframeOverlay(mesh, 0x34d399, 0.35);
     }
@@ -1123,17 +1169,19 @@ function buildVerticalWalls3D(walls, deckTopZ, deckThick, explodeOffset) {
       if (ow) {
         const wcx = ow.points.reduce((a, q) => a + q.x, 0) / ow.points.length, wcy = ow.points.reduce((a, q) => a + q.y, 0) / ow.points.length;
         let dx = cb.x - wcx, dy = cb.y - wcy, dl = Math.hypot(dx, dy);
-        if (dl >= 1.5) { bx += dx / dl * explodeOffset * 0.6; by += dy / dl * explodeOffset * 0.6; }
+        if (dl >= 1.5) { const kk = 2 * (ow._tabW > 0 ? ow._tabW : 8) * Math.min(1, explodeOffset / 6); bx += dx / dl * kk; by += dy / dl * kk; }
       }
     }
     cBolt.position.set(bx, deckTopZ + explodeOffset * 1.3 + cb.wallH * 0.5, -by);
     cBolt.userData.partLabel = "Baut & Mur T-Slot Sudut 45°/90° (M3)";
+    layerTag(cBolt, "hardware/corner", "Baut Sudut Dinding", "hardware");
     layerGroups.hardware.add(cBolt);
   });
 }
 
 function buildRobot3D(design) {
   loadedDesign = design;
+  layerReg.length = 0;
   Object.values(layerGroups).forEach(clearGroup);
 
   const inp = design.inputs || {};
@@ -1160,6 +1208,7 @@ function buildRobot3D(design) {
   const lowerMesh = createExtrudedPlateMesh(polys.outer, polys.inner, polys.holes, thickness, plateMat);
   lowerMesh.position.y = deckTopZ;
   lowerMesh.userData.partLabel = `Plat Sasis Utama (${inp.chassisWidth || 165}×${inp.chassisLength || 175}×${thickness} mm)`;
+  layerTag(lowerMesh, "chassis/deck1", "Plat Sasis Bawah (Deck 1)", "chassis");
   layerGroups.chassis.add(lowerMesh);
   addWireframeOverlay(lowerMesh, 0x38bdf8, 0.35);
 
@@ -1176,6 +1225,7 @@ function buildRobot3D(design) {
     const upperMesh = createExtrudedPlateMesh(polys.upper.outer, polys.upper.cutouts, polys.upper.holes, thickness, plateMat);
     upperMesh.position.y = upperTopZ;
     upperMesh.userData.partLabel = `Plat Sasis Atas / Deck 2 (+${spH} mm)`;
+    layerTag(upperMesh, "chassis/deck2", "Plat Sasis Atas (Deck 2)", "chassis");
     layerGroups.chassis.add(upperMesh);
     addWireframeOverlay(upperMesh, 0x38bdf8, 0.35);
 
@@ -1185,6 +1235,7 @@ function buildRobot3D(design) {
       const spMesh = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 2.6, spH, 6), spMat);
       spMesh.position.set(h.x, deckTopZ + spH / 2 + explodeDist * 0.9 + upperExtra * 0.5, -h.y);
       spMesh.userData.partLabel = `Spacer Kuningan M3 (${spH} mm)`;
+      layerTag(spMesh, "hardware/spacer", "Spacer Kuningan", "hardware");
       layerGroups.hardware.add(spMesh);
     });
   }
@@ -1202,6 +1253,8 @@ function buildRobot3D(design) {
       wMesh.position.set(sign * (wx + explodeDist * 0.65), axleCenterZ, -ay);
       applyUnifiedSlotTransform(wMesh, "wheel", sign);
       wMesh.userData.simWheel = { side, r: wheelDia / 2, w: wheelWidth };
+      const axName = axlesY.length === 1 ? "" : (axlesY.length === 2 ? (idx === 0 ? " Depan" : " Belakang") : ` As ${idx + 1}`);
+      layerTag(wMesh, `wheels/${idx}${side}`, `Roda${axName} ${side === "L" ? "Kiri" : "Kanan"}`, "wheels");
       layerGroups.wheels.add(wMesh);
 
       const mBoxW = (lay.motorBoxes || []).find(b => b.id === `M_${side}_${idx}`);
@@ -1212,6 +1265,7 @@ function buildRobot3D(design) {
         : sign * mEdgeX;
       mMesh.position.set(motorAnchorX, deckTopZ + explodeDist * 0.35, -ay);
       applyUnifiedSlotTransform(mMesh, "motor", sign);
+      layerTag(mMesh, `motors/${idx}${side}`, `Dinamo${axName} ${side === "L" ? "Kiri" : "Kanan"}`, "motors");
       layerGroups.motors.add(mMesh);
     });
   });
@@ -1225,6 +1279,7 @@ function buildRobot3D(design) {
     const ball = new THREE.Mesh(new THREE.SphereGeometry(r, 32, 24), ballMat);
     ball.position.set(cb.x || 0, r, -cb.y);
     ball.userData.partLabel = `Bola Caster Ø${cb.ballDia} mm${cb.auto ? " (otomatis = ground clearance)" : ""}`;
+    layerTag(ball, "hardware/caster", "Bola Caster & Dudukan", "hardware");
     layerGroups.hardware.add(ball);
     const hh = plateBotY - r;
     if (hh > 0.05) {
@@ -1233,10 +1288,12 @@ function buildRobot3D(design) {
       const housing = new THREE.Mesh(new THREE.CylinderGeometry(hd / 2, hd / 2, hh, 28), hMat);
       housing.position.set(cb.x || 0, r + hh / 2, -cb.y);
       housing.userData.partLabel = `Dudukan Bola Caster (Ø${hd.toFixed(1)} × ${hh.toFixed(1)} mm)`;
+      layerTag(housing, "hardware/caster", "Bola Caster & Dudukan", "hardware");
       layerGroups.hardware.add(housing);
     }
   });
 
+  let eIdx = 0;
   (lay.elecBoxes || []).forEach(eb => {
     const spH = parseFloat(inp.spacerHeight) || 25;
     const baseZ = (inp.stackedChassis && eb.deckLevel === "upper")
@@ -1246,6 +1303,8 @@ function buildRobot3D(design) {
     modMesh.position.set(eb.cx, baseZ, -eb.cy);
     const slotKey = eb.key === "driver2" ? "driver" : eb.key;
     applyUnifiedSlotTransform(modMesh, slotKey, 1);
+    const eNames = { battery: "Baterai", mcu: "Mikrokontroler", driver: "Driver Motor", driver2: "Driver Motor 2", sensor: "Sensor", buck: "Stepdown", reg: "Stepdown 5V" };
+    layerTag(modMesh, `elec/${eIdx++}`, `${eNames[eb.key] || ("Modul " + String(eb.key).toUpperCase())}${(inp.stackedChassis && eb.deckLevel === "upper") ? " • Deck 2" : ""}`, "elec");
     layerGroups.elec.add(modMesh);
   });
 
@@ -1261,6 +1320,7 @@ function buildRobot3D(design) {
   };
   $("hudCornerBadge").textContent = cJointMap[inp.wallCornerJoint] || "🔩 T-Slot Sudut";
   applyLayerVisibility();
+  renderLayerTree();
   updateAssetsHudBadge();
   wireReapply();
 }
@@ -1311,12 +1371,45 @@ function applyLayerVisibility() {
     layerGroups[k].visible = Boolean(opts[k]);
   });
   gridHelper.visible = Boolean(opts.grid);
+  applyDetailLayers();
 }
 
+function renderLayerTree() {
+  const box = $("layerTree");
+  if (!box) return;
+  const esc = t => String(t).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  const kids = pid => layerReg.filter(r => r.parent === pid);
+  const row = (r, depth) => `<label class="lt-row lt-d${depth}"><input type="checkbox" data-lid="${esc(r.id)}" ${layerHidden.has(r.id) ? "" : "checked"} onchange="layerToggle(this.dataset.lid,this.checked)"><span>${esc(r.label)}</span></label>`;
+  let html = "";
+  LAYER_CATS.forEach(([cat, label]) => {
+    const ch = kids(cat);
+    if (!ch.length) return;
+    html += `<div class="lt-cat"><label class="lt-row lt-d0 lt-head"><input type="checkbox" data-cat="${cat}" ${opts[cat] ? "checked" : ""} onchange="layerToggleCat('${cat}',this.checked)"><span>${esc(label)}</span><em>${ch.length}</em></label>`;
+    ch.forEach(r => { html += row(r, 1); kids(r.id).forEach(r2 => { html += row(r2, 2); }); });
+    html += "</div>";
+  });
+  box.innerHTML = html || '<div class="lt-empty">Belum ada komponen.</div>';
+}
+function layerToggle(id, on) {
+  if (on) layerHidden.delete(id); else layerHidden.add(id);
+  layerSave(); applyDetailLayers();
+}
+function layerToggleCat(cat, on) {
+  opts[cat] = !!on;
+  const chipId = { chassis: "chkChassis", walls: "chkWalls", wheels: "chkWheels", motors: "chkMotors", elec: "chkElec", hardware: "chkHardware" }[cat];
+  const chip = chipId && $(chipId); if (chip) chip.classList.toggle("on", opts[cat]);
+  applyLayerVisibility();
+}
+function layerAll(on) {
+  if (on) layerHidden.clear(); else layerReg.forEach(r => { if (r.parent) layerHidden.add(r.id); });
+  layerSave(); applyDetailLayers();
+  const box = $("layerTree"); if (box) box.querySelectorAll("input[data-lid]").forEach(i => { i.checked = !layerHidden.has(i.dataset.lid); });
+}
 function toggleLayer3D(k, btn) {
   opts[k] = !opts[k];
   if (btn) btn.classList.toggle("on", opts[k]);
   applyLayerVisibility();
+  const tc = document.querySelector(`#layerTree input[data-cat="${k}"]`); if (tc) tc.checked = !!opts[k];
 }
 
 function setExplodeDistance(val) {
