@@ -352,6 +352,53 @@
             <div class="field"><label>Lebar (mm)</label><input type="number" id="wheelWidth" value="19" min="6" max="45" step="1" data-step="1" oninput="onTireManualChange()"></div>
             <div class="field"><label>Tapak</label><select id="tireType" onchange="onParamChange()"><option value="silicone">Silicone</option><option value="foam">Foam</option><option value="rubber">Rubber</option><option value="omni" selected>Omni</option></select></div>
           </div>
+          <div class="grid-3" id="gcRow" title="Poros roda selalu setinggi jari-jari ban. Dinamo braket dinding bisa dinaikkan relatif terhadap plat sehingga plat turun dan GC mengecil.">
+            <div class="field"><label>Ground Clearance</label><select id="gcMode" onchange="onParamChange()"><option value="auto" selected>Otomatis</option><option value="target">Target GC</option><option value="manual">Elevasi Manual</option></select></div>
+            <div class="field" id="gcTargetRow" style="display:none;"><label>GC Target (mm)</label><input type="number" id="gcTarget" value="5" min="-5" max="60" step="0.5" oninput="onParamChange()"></div>
+            <div class="field" id="gcManualRow" style="display:none;"><label>Elevasi Poros (mm)</label><input type="number" id="gcManual" value="0" min="0" max="80" step="0.5" oninput="onParamChange()"></div>
+          </div>
+          <div class="spec-box" id="gcInfo" style="font-size:11px;"></div>
+          <div class="grid-3" id="padRow" style="display:none;" title="Dinamo yang bertumpu di plat (N20/GA12) dinaikkan di atas pad kecil per dinamo, ditopang spacer M3.">
+            <div class="field"><label>Tebal Pad (mm)</label><input type="number" id="padThick" value="3" min="1" max="6" step="0.5" oninput="onParamChange()"></div>
+            <div class="field"><label>Margin Pad (mm)</label><input type="number" id="padMargin" value="4" min="1" max="12" step="0.5" oninput="onParamChange()"></div>
+            <div class="field"><label>Spacer / Pad</label><select id="padSpacerN" onchange="onParamChange()"><option value="2" selected>2 titik</option><option value="4">4 titik</option></select></div>
+          </div>
+          <div id="padFreeBox" style="display:none;flex-direction:column;gap:6px;">
+            <div class="grid-2">
+              <button type="button" class="btn btn-primary" id="padToCustomBtn" onclick="cpToCustom()" title="Ubah pad otomatis menjadi polygon yang bisa diedit bebas. Satu pad boleh menopang banyak dinamo.">✏️ Jadikan Pad Bebas</button>
+              <button type="button" class="btn" id="padToAutoBtn" style="display:none;" onclick="cpToAuto()">↩ Kembali ke Pad Otomatis</button>
+            </div>
+            <div id="padEditTools" style="display:none;flex-direction:column;gap:6px;">
+              <div class="field"><label>Pad</label><select id="padSelect" onchange="cpSelect(this.value)"></select></div>
+              <div class="grid-2">
+                <button type="button" class="btn" id="padDrawBtn" onclick="cpStartDraw()">✏️ Gambar Pad Baru</button>
+                <button type="button" class="btn" onclick="cpFinishDraw()">✓ Selesai</button>
+                <button type="button" class="btn" onclick="cpUndoPt()">↶ Titik Terakhir</button>
+                <button type="button" class="btn" onclick="cpCancelDraw()">✕ Batal</button>
+              </div>
+              <div class="grid-2">
+                <div class="field"><label>X titik (mm)</label><input type="number" id="padPtX" step="0.5" onchange="cpPtInput()"></div>
+                <div class="field"><label>Y titik (mm)</label><input type="number" id="padPtY" step="0.5" onchange="cpPtInput()"></div>
+              </div>
+              <div class="grid-2">
+                <button type="button" class="btn" id="padInsBtn" onclick="cpSetMode('ins')">＋ Sisip Titik</button>
+                <button type="button" class="btn" onclick="cpDelVertex()">− Hapus Titik</button>
+                <div class="field"><label>Radius Fillet (mm)</label><input type="number" id="padFilRad" value="3" min="0.5" max="30" step="0.5"></div>
+                <div></div>
+                <button type="button" class="btn" onclick="cpFillet(false)">◜ Fillet Titik</button>
+                <button type="button" class="btn" onclick="cpFillet(true)">◜ Fillet Semua</button>
+              </div>
+              <div class="grid-2">
+                <button type="button" class="btn" id="padAddSpBtn" onclick="cpSetMode('addsp')">＋ Spacer</button>
+                <button type="button" class="btn" onclick="cpDelSpacer()">− Hapus Spacer</button>
+                <button type="button" class="btn" onclick="cpSpacerAuto()">↺ Spacer Otomatis</button>
+                <button type="button" class="btn" onclick="cpDelPad()">🗑 Hapus Pad</button>
+                <button type="button" class="btn" onclick="cpMirrorPad()">⇄ Salin Mirror L/R</button>
+                <button type="button" class="btn" onclick="cpMatchAll()">≡ Samakan ke Semua Pad</button>
+              </div>
+            </div>
+            <div class="spec-box" id="padStatus" style="font-size:11px;"></div>
+          </div>
           <div class="rec-box">
             <div id="tireRecText">🧮 <b>Rekomendasi Formula:</b> Ø48 × 19 mm (Target v = 2.0 m/s @ 800 RPM)</div>
             <button type="button" class="btn btn-success" style="height:28px;font-size:11px;width:100%;" onclick="applyRecommendedTire()">✨ Terapkan Rekomendasi Ukuran &amp; Lebar Ban</button>

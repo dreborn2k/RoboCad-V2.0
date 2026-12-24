@@ -59,6 +59,31 @@ Dipakai bila bentuk standar terlalu kaku. Caranya sama dengan Gambar Dinding.
 
 Kontur tersimpan bersama desain (Save/Open dan Undo). Coakan ban dibuat otomatis, namun hanya pada tepi kontur yang berada di X = ±lebar/2. Bila tepi gambar tidak sampai ke sana, gambar coakan ban sendiri. Kontur dipakai oleh DXF, SVG, nesting, Deck 2, lubang, dan viewer 3D. Check Design memeriksa kontur yang bersilangan atau terlalu sempit.
 
+**Ground Clearance (GC) dan elevasi poros dinamo**
+
+Poros roda selalu setinggi jari-jari ban. Pada ban besar, plat otomatis melayang tinggi (GC besar). Pilihan **Ground Clearance** (tab Motor, bagian *Ban & Rekomendasi Formula*) mengatur ini:
+- **Otomatis:** perilaku lama, GC = Ø ban/2 − tinggi as dinamo − tebal plat.
+- **Target GC:** isi GC yang diinginkan. Editor menghitung *elevasi poros* = GC alami − GC target, lalu plat diturunkan relatif terhadap poros.
+- **Elevasi Manual:** isi elevasi poros langsung (mm).
+
+Elevasi berlaku untuk dinamo yang dipasang pada **dinding vertikal** (JGA25, JGB37, TT lurus/siku/vertikal, custom). Lubang as dan lubang baut braket pada dinding otomatis naik sebesar elevasi (layer `WALL_DRILL`), tampak samping, viewer 3D, perhitungan CoG, dan tinggi caster ikut menyesuaikan. Bila dinding terlalu rendah, Check Design menampilkan tinggi minimal beserta tombol perbaikan. Dinamo yang bertumpu di plat (N20/GA12-N20) dinaikkan dengan **pad mezanine**: satu pad kecil per dinamo, ditopang spacer M3.
+
+#### Pad Bebas (custom)
+Tombol **✏️ Jadikan Pad Bebas** (panel Ban/GC, muncul saat dinamo N20/GA12 dipilih) mengubah pad otomatis menjadi polygon mandiri yang bisa diedit:
+- Seret titik sudut atau seluruh pad; sisip/hapus titik; isi X/Y titik; fillet titik atau semua; snap grid mengikuti tombol ▦ Grid sasis.
+- **Gambar Pad Baru**: ketuk titik-titik sudut, tutup dengan ketuk titik pertama atau ✓ Selesai.
+- **Satu pad boleh menopang banyak dinamo**: dinamo yang titik tengah kotaknya berada di dalam pad ikut ditopang, lubang baut dinamo pindah ke pad tersebut.
+- Spacer otomatis di sudut pad (jarak aman dari tepi dan badan dinamo); bisa diseret, ditambah (＋ Spacer), dihapus, atau dikembalikan ke otomatis.
+- **Salin Mirror L/R** dan **Samakan ke Semua Pad**.
+- Check Design memeriksa: dinamo belum tertopang, pad tanpa dinamo, minimal 2 spacer, sisa tepi lubang baut ≥ 2,5 mm, pad/spacer di dalam plat dan tidak masuk coakan ban, pad saling menimpa, spacer menimpa badan dinamo, komponen di bawah pad.
+- Tersimpan di file desain (`customPads`), ikut DXF (`MEZZ_CUT_OUTER`, `MEZZ_DRILL`), daftar baut, dan viewer 3D. **↩ Kembali ke Pad Otomatis** mengembalikan perilaku semula.
+
+- Panjang spacer = elevasi − tebal pad. Pola baut dinamo pindah dari deck ke pad, deck hanya berlubang untuk spacer.
+- Parameter (muncul otomatis): *Tebal Pad*, *Margin Pad*, dan *Spacer / Pad* (2 atau 4 titik). Spacer ditempatkan di luar jejak dinamo supaya kepala baut tidak menyentuh badan dinamo, sehingga pad lebih panjang dari dinamo.
+- DXF: layer `MEZZ_CUT_OUTER` dan `MEZZ_DRILL`, label bagian `M1…`, label pasangan rakitan `M1a…` pada pad dan deck, dan pad diletakkan berjajar di kiri sasis. BOM memuat spacer, baut pengunci, dan pad. Viewer 3D menampilkan pad di layer *Plat* dan spacer di layer *Hardware*.
+- Check Design memeriksa tebal pad terhadap elevasi, spacer terlalu panjang (> 25 mm), pad atau spacer di luar plat, spacer menimpa komponen, dan pad saling menimpa.
+- Penyangga dinding vertikal untuk pad belum tersedia, hanya spacer.
+
 **Dinamo dan roda:** database N20, GA12, JGA25, JGB37, TT (Lurus, Siku, Vertikal), dan Custom. Lubang baut braket, lubang as dengan kelonggaran yang bisa diatur, dan coakan deck untuk TT Vertikal dibuat otomatis dari ukuran gearbox.
 
 **Dinding vertikal**
