@@ -54,6 +54,7 @@ wallGridStep = 5,
 wallSnapChassis = true,
 wallSnappedActive = false,
 wallSnapSegment = null;
+let customPads = null, cpSel = -1, cpSpSel = -1, cpMode = "none", cpDraft = [], cpDrag = null;
 let chGridSnap = true, chSel = new Set(), chMulti = false, chBlank = false, customChassisPoly = null, chDrawActive = false, chSelPt = -1, chSnapNote = "";
 
 function hexToRgba(hex, alpha = 0.28) {
@@ -310,7 +311,7 @@ function getCompDimensions(key) {
 }
 
 const INPUT_IDS = [
-  "robotRole","chassisShape","chassisLength","chassisWidth","chassisThickness","cornerRadius","frontTaperRatio","customApplyRadius",
+  "robotRole","chassisShape","chassisLength","chassisWidth","chassisThickness","cornerRadius","frontTaperRatio","customApplyRadius","gcMode","gcTarget","gcManual","padMargin","padThick","padSpacerN",
   "stackedChassis","spacerHeight","spacerHoleDia","spacerPosMode","spacerInsetX","spacerInsetY",
   "sp1X","sp1Y","sp2X","sp2Y","sp3X","sp3Y","sp4X","sp4Y","engraveFrontMark","assyMarks","weightPattern","weightRows",
   "weightCols","zipTieSlots","wallAlign","wallThickness","wallClearance","wallHeight","wallJointType","wallCornerJoint","wallMaterial","wallColor","driveType","axleOffsetPct","wheelbase4wd","independentWheelPos","frontAxleY","rearAxleY","frontWheelOffsetX","rearWheelOffsetX","wheelMountPos","endmillDia","wheelClearance",
@@ -688,10 +689,13 @@ function serializeDesign(name) {
             id: mb.id, side: mb.side, ay: mb.ay, flipDir: mb.flipDir || 1, wallShift: mb.wallShift || 0,
             xMin: mb.xMin, xMax: mb.xMax, yMin: mb.yMin, yMax: mb.yMax
           })),
+          mezzPads: getMezzPads().map(pd => ({ id: pd.id, label: pd.label, side: pd.side, poly: pd.poly, thick: pd.thick, spacers: pd.spacers, holes: pd.holes, spacerHoleD: pd.spacerHoleD, spacerLen: pd.spacerLen, elev: pd.elev })),
           motorSpec: {
             l: state.motor.l, w: state.motor.w, h: state.motor.h,
             gbLen: state.motor.gbLen, shaftD: state.motor.shaftD, form: state.motor.form,
-            shaftOffsetZ: state.motor.shaftOffsetZ
+            shaftOffsetZ: state.motor.shaftOffsetZ,
+            shaftOffsetNatural: state.motor.shaftOffsetNatural,
+            axleElev: state.motor.axleElev || 0
           },
           batterySpec: {
             w: batSpec.w, l: batSpec.l, h: batSpec.cell.h || batSpec.cell.cellW,
@@ -716,6 +720,7 @@ function serializeDesign(name) {
     cadPolygons,
     importedChassisPolygon: importedChassisPolygon ? importedChassisPolygon.map(p => ({x:p.x,y:p.y})) : null,
     customChassisPoly: customChassisPoly ? customChassisPoly.map(p => ({x:p.x,y:p.y})) : null,
+    customPads: cpClone(),
     dxfFreshStart: Boolean(dxfFreshStart)
   };
 }
@@ -744,6 +749,9 @@ function loadDesignPayload(payload, toastMessage = null, recordUndo = true) {
     ? payload.customChassisPoly.map(p => ({x:Number(p.x),y:Number(p.y)})).filter(p => Number.isFinite(p.x) && Number.isFinite(p.y))
     : null;
   if (customChassisPoly && customChassisPoly.length < 3) customChassisPoly = null;
+  customPads = Array.isArray(payload.customPads) && payload.customPads.length ? payload.customPads.filter(c => c && chPolyValid(c.poly)).map(c => ({ poly: c.poly.map(q => ({ x: Number(q.x), y: Number(q.y) })), spacers: Array.isArray(c.spacers) ? c.spacers.map(q => ({ x: Number(q.x), y: Number(q.y) })) : null })) : null;
+  if (customPads && !customPads.length) customPads = null;
+  cpSel = customPads ? 0 : -1; cpSpSel = -1; cpPtSel = -1; cpMode = "none"; cpDraft = []; cpDrag = null;
   chDrawActive = false; chSelPt = -1; chSel = new Set();
   chBlank = !!(payload.inputs && payload.inputs.chassisShape === "custom") && !customChassisPoly;
   verticalWalls = Array.isArray(payload.verticalWalls) ? payload.verticalWalls.filter(w => w && Array.isArray(w.points) && w.points.length >= 2).map(w => ({...w, align: w.align || "center", color: w.color || "#10b981", points:w.points.map(pt=>({x:Number(pt.x),y:Number(pt.y)})).filter(pt=>Number.isFinite(pt.x)&&Number.isFinite(pt.y)), visible:w.visible !== false})).map(normalizeWallAlign) : [];
@@ -938,7 +946,8 @@ function applyPreset(key) {
   const p = PRESETS[key];
   if (!p) return;
   chBlank = false;
-  dxfFreshStart = false; importedChassisPolygon = null; customChassisPoly = null; chDrawActive = false; currentProjectName = p.name;
+  if ($("gcMode")) $("gcMode").value = "auto";   // preset baru = GC otomatis
+  dxfFreshStart = false; importedChassisPolygon = null; customChassisPoly = null; customPads = null; cpSel = -1; cpMode = "none"; chDrawActive = false; currentProjectName = p.name;
   if ($("wcEnable")) $("wcEnable").checked = false;   // preset tidak memakai wheel caster 2WD
   if ($("wcBallDia")) $("wcBallDia").value = "0"; if ($("lfCasterBallDia")) $("lfCasterBallDia").value = "0";
   Object.keys(p.v).forEach(id => { const el = $(id); if (el) el.value = p.v[id]; });
@@ -1023,6 +1032,22 @@ function readInputs() {
     mSpec.gbLen = Math.round(mSpec.l * 0.38);
     mSpec.shaftOffsetZ = mSpec.h / 2;
     mSpec.shaftD = Math.max(1.5, parseFloat($("custMotorShaft").value) || 4);
+  }
+  /* GC & elevasi poros: poros roda selalu di Z = R. Dinamo dengan braket dinding (JGA25, JGB37, TT, custom) tergantung pada dinding vertikal,
+     jadi poros bisa dinaikkan sebesar "elevasi" relatif terhadap permukaan plat → plat turun → GC mengecil. Dinamo yang bertumpu di plat (N20/GA12) tidak bisa
+     (butuh pad mezanine). shaftOffsetZ dibuat = alami + elevasi, sehingga seluruh perhitungan lain (lubang braket dinding, tampak samping, viewer 3D) ikut. */
+  {
+    const gcMode = ($("gcMode") && $("gcMode").value) || "auto";
+    const R0 = Math.max(18, parseFloat($("wheelDia").value) || 48) / 2, t0 = parseFloat($("chassisThickness").value) || 3;
+    const s0 = mSpec.shaftOffsetZ || (mSpec.h || mSpec.w || 25) / 2, gcNatural = +(R0 - s0 - t0).toFixed(2);
+    const gcTargetV = numOrDef("gcTarget", 5), manualV = Math.max(0, numOrDef("gcManual", 0));
+    let wanted = 0;
+    if (gcMode === "target") wanted = Math.max(0, gcNatural - gcTargetV);
+    else if (gcMode === "manual") wanted = manualV;
+    wanted = +Math.min(wanted, 80).toFixed(2);
+    const sideMount = !!mSpec.wallBracket, padMotor = !sideMount && (Number(mSpec.mountSpan) || 0) > 0, el = (sideMount || padMotor) ? wanted : 0;
+    mSpec.shaftOffsetNatural = s0; mSpec.onPad = padMotor && el > 0; mSpec.axleElev = el; mSpec.axleElevWanted = wanted; mSpec.gcNatural = gcNatural; mSpec.gcMode = gcMode; mSpec.gcTargetV = gcTargetV;
+    mSpec.shaftOffsetZ = +(s0 + el).toFixed(2);
   }
   state = {
     role: $("robotRole").value,
@@ -1149,6 +1174,7 @@ function syncConditionalUI() {
   $("roleSumoBox").style.display = role === "sumo" ? "flex" : "none";
   $("taperRow").style.display = shape === "tapered" ? "flex" : "none";
   if ($("customShapeBox")) { $("customShapeBox").style.display = shape === "custom" ? "flex" : "none"; chRefreshPointUI(); }
+  try { updateGcInfo(); } catch (e) {}
   $("taperVal").textContent = Math.round(state.frontTaperRatio * 100) + "%";
   $("clearanceRow").style.display = wheelMountPos === "inboard" ? "flex" : "none";
   $("clearanceVal").textContent = state.wheelClearance.toFixed(1) + " mm";
@@ -1183,7 +1209,26 @@ function getTireElevationMetrics() {
   const shaftOffsetAboveDeck = state.motor.shaftOffsetZ || (state.motor.h / 2);
   // as gearbox = as roda: permukaan atas plat berada shaftOffset di bawah as, jadi sisi bawah plat = wheelR − shaftOffset − tebal plat (ground clearance sebenarnya)
   const groundClearance = +(wheelR - shaftOffsetAboveDeck - (state.thickness || 3)).toFixed(2);
-  return { axleCenterZ: wheelR, shaftOffsetAboveDeck, groundClearance };
+  const m = state.motor || {}, axleElev = Number(m.axleElev) || 0;
+  return { axleCenterZ: wheelR, shaftOffsetAboveDeck, groundClearance, axleElev, shaftNatural: m.shaftOffsetNatural || shaftOffsetAboveDeck, gcNatural: m.gcNatural, wanted: Number(m.axleElevWanted) || 0, mode: m.gcMode || "auto", target: m.gcTargetV };
+}
+function updateGcInfo() {
+  const box = $("gcInfo"); if (!box || !state || !state.motor) return;
+  const mode = $("gcMode") ? $("gcMode").value : "auto";
+  if ($("gcTargetRow")) $("gcTargetRow").style.display = mode === "target" ? "" : "none";
+  if ($("gcManualRow")) $("gcManualRow").style.display = mode === "manual" ? "" : "none";
+  if ($("padRow")) $("padRow").style.display = (state.motor && state.motor.onPad) ? "" : "none";
+  if (!(state.motor && state.motor.onPad) && customPads) { customPads = null; cpSel = -1; cpMode = "none"; }
+  try { cpRefresh(false); } catch (e) {}
+  const te = getTireElevationMetrics(), sm = !!state.motor.wallBracket, parts = [];
+  parts.push(`GC aktual <b>${te.groundClearance.toFixed(1)} mm</b> (alami ${Number(te.gcNatural).toFixed(1)} mm)`);
+  parts.push(`tinggi as dari permukaan plat <b>${te.shaftOffsetAboveDeck.toFixed(1)} mm</b>${te.axleElev > 0 ? ` (alami ${te.shaftNatural} + elevasi ${te.axleElev.toFixed(1)})` : ""}`);
+  let note = "";
+  if (mode !== "auto" && te.wanted > 0 && !sm && !state.motor.onPad) note = "⚠️ Dinamo ini tidak punya dudukan dinding maupun lubang braket plat, sehingga elevasi tidak dipakai.";
+  else if (state.motor.onPad) { const pl = getMezzPads(), p0 = pl[0]; note = p0 ? `✓ Dinamo bertumpu di pad mezanine: ${pl.length} pad${customPads ? " bebas" : ""}, spacer ${p0.spacerLen.toFixed(1)} mm (${p0.spacers.length} titik${customPads ? " pada pad pertama" : " per pad"}), tebal pad ${p0.thick} mm.` : ""; }
+  else if (mode === "target" && te.wanted <= 0 && te.gcNatural < te.target) note = `GC alami ${Number(te.gcNatural).toFixed(1)} mm sudah lebih kecil dari target ${te.target} mm. Elevasi hanya bisa menurunkan GC.`;
+  else if (mode !== "auto" && te.axleElev > 0) note = `✓ Lubang as dan lubang baut braket pada dinding naik ${te.axleElev.toFixed(1)} mm. Tinggi dinding minimal dicek di Check Design.`;
+  box.innerHTML = parts.join(" · ") + (note ? "<br>" + note : "");
 }
 
 const LF_WELL_EDGE_MIN_MM = 3;
@@ -1960,12 +2005,14 @@ function getAllDrillHoles() {
   if (state.genMotorMounts && geom.motorBoxes) {
     geom.motorBoxes.forEach(mb => {
       if (state.motor.mountSpan === 0) return;   // TT Kuning: baut ke dinding vertikal (bracket), bukan ke deck
+      if (state.motor.onPad) return;             // dinamo di pad mezanine: baut dinamo ada di pad, deck hanya berlubang untuk spacer pad
       const sign = mb.side === "L" ? -1 : 1;
       const mx = sign * (geom.hw - geom.wellWidth - 4 - (mb.wallShift || 0));
       const halfSpan = (Number(state.motor.mountSpan) > 0 ? Number(state.motor.mountSpan) : 12) / 2;   // jarak lubang per tipe motor (default 12 mm)
       holes.push({ x: mx, y: mb.ay - halfSpan, d: state.motor.holeD, isMotor: true }, { x: mx, y: mb.ay + halfSpan, d: state.motor.holeD, isMotor: true });
     });
   }
+  if (state.genMotorMounts && state.motor && state.motor.onPad) getMezzPads().forEach(pd => pd.spacers.forEach(sp => holes.push({ x: sp.x, y: sp.y, d: pd.spacerHoleD, isSpacer: true, isMezz: true })));
   if (state.stackedChassis) {
     getSpacerPoints().forEach(sp => holes.push({ x: sp.x, y: sp.y, d: state.spacerHoleDia, isSpacer: true }));
   }
@@ -2050,6 +2097,242 @@ function getUpperDeckWallSlots(basePoly) {
   });
   return { polys, issues };
 }
+/* ===== PAD MEZANINE: dinamo yang bertumpu di plat (N20/GA12) dinaikkan di atas spacer agar plat utama bisa turun (GC kecil) =====
+   Satu pad per dinamo. Pola baut dinamo pindah dari deck ke pad; deck hanya berlubang untuk spacer. Pad tidak masuk ke coakan ban. */
+function getMezzPads() {
+  if (!state || !state.motor || !state.motor.onPad || !geom || !Array.isArray(geom.motorBoxes) || !state.genMotorMounts) return [];
+  const el = Number(state.motor.axleElev) || 0, th = Math.max(1, numOrDef("padThick", state.thickness || 3)), margin = Math.max(1, numOrDef("padMargin", 4));
+  const nSp = numOrDef("padSpacerN", 2) >= 4 ? 4 : 2, sd = state.spacerHoleDia || 3.2, hd = state.motor.holeD || 1.8;
+  const halfSpan = (Number(state.motor.mountSpan) > 0 ? Number(state.motor.mountSpan) : 12) / 2, ins = sd / 2 + 2;   // jarak pusat spacer dari tepi pad
+  if (customPads && customPads.length) return getCustomMezzPads(th, el, sd, hd, halfSpan, nSp);
+  return geom.motorBoxes.map((mb, i) => {
+    const sign = mb.side === "L" ? -1 : 1, outerX = sign < 0 ? mb.xMin : mb.xMax, innerX = sign < 0 ? mb.xMax : mb.xMin;
+    const mx = sign * (geom.hw - geom.wellWidth - 4 - (mb.wallShift || 0));
+    const xin = Math.max(margin, ins + 3.3);   // sisi dalam: kepala baut spacer (r ≈ 2,75) tidak boleh menyentuh badan dinamo
+    const x0 = Math.min(outerX, innerX - sign * xin), x1 = Math.max(outerX, innerX - sign * xin);   // pad: dari tepi luar dinamo sampai xin melewati ujung dalam dinamo
+    let halfY = Math.max((mb.yMax - mb.yMin) / 2 + margin, halfSpan + hd / 2 + 2.5);
+    if (nSp === 4) halfY = Math.max(halfY, halfSpan + ins + (sd + hd) / 2 + 1.5);
+    const yc = (mb.yMin + mb.yMax) / 2, y0 = yc - halfY, y1 = yc + halfY;
+    const xi = innerX - sign * (xin - ins), xo = outerX - sign * ins;
+    const spacers = [{ x: xi, y: y0 + ins }, { x: xi, y: y1 - ins }];
+    if (nSp === 4) spacers.push({ x: xo, y: y0 + ins }, { x: xo, y: y1 - ins });
+    const holes = [{ x: mx, y: mb.ay - halfSpan, d: hd }, { x: mx, y: mb.ay + halfSpan, d: hd }];
+    const r = 2, poly = [];
+    [[x1 - r, y1 - r, 0], [x0 + r, y1 - r, 90], [x0 + r, y0 + r, 180], [x1 - r, y0 + r, 270]].forEach(([cx, cy, a0]) => {
+      for (let k = 0; k <= 4; k++) { const an = (a0 + k * 22.5) * Math.PI / 180; poly.push({ x: +(cx + Math.cos(an) * r).toFixed(3), y: +(cy + Math.sin(an) * r).toFixed(3) }); }
+    });
+    return { id: `MZ${i + 1}`, label: `M${i + 1}`, side: mb.side, ay: mb.ay, x0, x1, y0, y1, poly, thick: th, spacers, holes, spacerHoleD: sd, spacerLen: +(el - th).toFixed(2), elev: el };
+  });
+}
+function drawMezzPads2D() {
+  const pads = getMezzPads(); if (!pads.length) return;
+  ctx.save();
+  pads.forEach(pd => {
+    ctx.beginPath(); pd.poly.forEach((q, i) => i ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y)); ctx.closePath();
+    ctx.fillStyle = "rgba(244,114,182,0.10)"; ctx.fill(); ctx.strokeStyle = "#f472b6"; ctx.lineWidth = 1.2 / view.zoom; ctx.setLineDash([4 / view.zoom, 2.5 / view.zoom]); ctx.stroke(); ctx.setLineDash([]);
+    pd.spacers.forEach(sp => { ctx.beginPath(); ctx.arc(sp.x, sp.y, pd.spacerHoleD / 2, 0, Math.PI * 2); ctx.strokeStyle = "#f472b6"; ctx.stroke(); });
+    pd.holes.forEach(h => { ctx.beginPath(); ctx.arc(h.x, h.y, h.d / 2, 0, Math.PI * 2); ctx.fillStyle = "#facc15"; ctx.fill(); });
+    drawLabel(pd.label, (pd.x0 + pd.x1) / 2, pd.y1 + 3.5, "#f9a8d4", 3.2);
+  });
+  ctx.restore();
+}
+function getMezzPadsDXFLayout() {   // pad diletakkan berjajar di kiri sasis utama pada DXF
+  const pads = getMezzPads(); let cursor = -(geom.hw + 30);
+  return pads.map(pd => { const w = pd.x1 - pd.x0, dx = cursor - pd.x1, dy = -((pd.y0 + pd.y1) / 2); cursor = cursor - w - 8; return { pd, dx, dy }; });
+}
+
+/* ===== PAD BEBAS (custom): pad = polygon mandiri. Dinamo yang jejaknya (titik tengah kotak dinamo) masuk polygon ikut ditopang pad itu,
+   jadi satu pad boleh menopang banyak dinamo. customPads = null → pad otomatis per dinamo (perilaku lama). ===== */
+function cpSegDist(p, a, b) {
+  const dx = b.x - a.x, dy = b.y - a.y, l2 = dx * dx + dy * dy; if (l2 < 1e-9) return Math.hypot(p.x - a.x, p.y - a.y);
+  const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / l2)); return Math.hypot(p.x - a.x - dx * t, p.y - a.y - dy * t);
+}
+function cpEdgeDist(p, poly) { let d = 1e9; for (let i = 0; i < poly.length; i++) d = Math.min(d, cpSegDist(p, poly[i], poly[(i + 1) % poly.length])); return d; }
+function cpCentroid(poly) { let x = 0, y = 0; poly.forEach(q => { x += q.x; y += q.y; }); return { x: x / poly.length, y: y / poly.length }; }
+function cpMotorsIn(poly) { return (geom.motorBoxes || []).map((mb, i) => ({ mb, i })).filter(o => lfPtInPoly({ x: (o.mb.xMin + o.mb.xMax) / 2, y: (o.mb.yMin + o.mb.yMax) / 2 }, poly)); }
+function cpAutoSpacers(poly, motors, ins, nSp) {
+  const bb = chPolyBBox(poly), c = cpCentroid(poly), out = [];
+  [[bb.x0, bb.y0], [bb.x1, bb.y0], [bb.x0, bb.y1], [bb.x1, bb.y1]].forEach(([cx, cy]) => {
+    let p = { x: cx, y: cy };
+    for (let k = 0; k < 400; k++) {
+      const ok = lfPtInPoly(p, poly) && cpEdgeDist(p, poly) >= ins && !motors.some(o => p.x > o.mb.xMin - ins - 1 && p.x < o.mb.xMax + ins + 1 && p.y > o.mb.yMin - ins - 1 && p.y < o.mb.yMax + ins + 1);
+      if (ok) { out.push({ x: +p.x.toFixed(2), y: +p.y.toFixed(2) }); return; }
+      const dx = c.x - p.x, dy = c.y - p.y, l = Math.hypot(dx, dy); if (l < 0.6) return;
+      p = { x: p.x + dx / l * 0.5, y: p.y + dy / l * 0.5 };
+    }
+  });
+  const uniq = []; out.forEach(p => { if (!uniq.some(q => Math.hypot(q.x - p.x, q.y - p.y) < 6)) uniq.push(p); });
+  if (nSp === 4 || motors.length > 1) return uniq;
+  return uniq.sort((a, b) => Math.abs(a.x) - Math.abs(b.x)).slice(0, 2);
+}
+function getCustomMezzPads(th, el, sd, hd, halfSpan, nSp) {
+  const ins = sd / 2 + 2;
+  return customPads.filter(cp => chPolyValid(cp.poly)).map((cp, k) => {
+    const poly = cp.poly, mts = cpMotorsIn(poly), bb = chPolyBBox(poly);
+    const holes = [];
+    mts.forEach(o => { const sign = o.mb.side === "L" ? -1 : 1, mx = sign * (geom.hw - geom.wellWidth - 4 - (o.mb.wallShift || 0)); holes.push({ x: mx, y: o.mb.ay - halfSpan, d: hd }, { x: mx, y: o.mb.ay + halfSpan, d: hd }); });
+    const spacers = Array.isArray(cp.spacers) ? cp.spacers.map(s => ({ x: s.x, y: s.y })) : cpAutoSpacers(poly, mts, ins, nSp);
+    const c = cpCentroid(poly);
+    return { id: `MZ${k + 1}`, label: `M${k + 1}`, side: c.x < 0 ? "L" : "R", ay: mts[0] ? mts[0].mb.ay : c.y, x0: bb.x0, x1: bb.x1, y0: bb.y0, y1: bb.y1, poly: poly.map(q => ({ x: q.x, y: q.y })), thick: th, spacers, holes, spacerHoleD: sd, spacerLen: +(el - th).toFixed(2), elev: el, custom: true, motors: mts.map(o => o.i), manualSp: Array.isArray(cp.spacers) };
+  });
+}
+function cpUncoveredMotors() {
+  if (!customPads || !state || !state.motor || !state.motor.onPad) return [];
+  const polys = customPads.filter(cp => chPolyValid(cp.poly)).map(cp => cp.poly);
+  return (geom.motorBoxes || []).map((mb, i) => ({ mb, i })).filter(o => !polys.some(pl => lfPtInPoly({ x: (o.mb.xMin + o.mb.xMax) / 2, y: (o.mb.yMin + o.mb.yMax) / 2 }, pl)));
+}
+function cpPolysOverlap(a, b) {
+  if (a.some(p => lfPtInPoly(p, b)) || b.some(p => lfPtInPoly(p, a))) return true;
+  const cr = (o, p, q) => (p.x - o.x) * (q.y - o.y) - (p.y - o.y) * (q.x - o.x);
+  for (let i = 0; i < a.length; i++) for (let j = 0; j < b.length; j++) {
+    const p1 = a[i], p2 = a[(i + 1) % a.length], q1 = b[j], q2 = b[(j + 1) % b.length];
+    if (cr(p1, p2, q1) * cr(p1, p2, q2) < 0 && cr(q1, q2, p1) * cr(q1, q2, p2) < 0) return true;
+  }
+  return false;
+}
+function cpShift(dx, dy) { if (customPads) customPads.forEach(cp => { (cp.poly || []).forEach(q => { q.x = +(q.x + dx).toFixed(3); q.y = +(q.y + dy).toFixed(3); }); (cp.spacers || []).forEach(q => { q.x = +(q.x + dx).toFixed(3); q.y = +(q.y + dy).toFixed(3); }); }); }
+function cpClone() { return customPads ? customPads.map(cp => ({ poly: cp.poly.map(q => ({ x: q.x, y: q.y })), spacers: Array.isArray(cp.spacers) ? cp.spacers.map(q => ({ x: q.x, y: q.y })) : null })) : null; }
+function cpGrid(v) { return chGridSnap ? chGridRound(v) : Math.round(v * 2) / 2; }
+function cpRefresh(recompute = true) {
+  if (recompute) { readInputs(); computeGeometry(); }
+  const on = !!(state && state.motor && state.motor.onPad);
+  if ($("padFreeBox")) $("padFreeBox").style.display = on ? "flex" : "none";
+  const ed = !!customPads;
+  if ($("padEditTools")) $("padEditTools").style.display = ed ? "flex" : "none";
+  if ($("padToCustomBtn")) $("padToCustomBtn").style.display = ed ? "none" : "";
+  if ($("padToAutoBtn")) $("padToAutoBtn").style.display = ed ? "" : "none";
+  const pl = ed ? getMezzPads() : [], sel = $("padSelect");
+  if (sel) { sel.innerHTML = pl.map((p, i) => `<option value="${i}">${p.label} (${p.motors ? p.motors.length : 0} dinamo, ${p.spacers.length} spacer)</option>`).join(""); if (cpSel >= pl.length) cpSel = pl.length - 1; if (cpSel >= 0) sel.value = String(cpSel); }
+  const st = $("padStatus");
+  if (st) {
+    const un = cpUncoveredMotors(), p = pl[cpSel];
+    st.innerHTML = !ed ? "Pad otomatis: satu pad persegi per dinamo." : cpMode === "draw" ? `✏️ Gambar pad: ketuk titik sudut (${cpDraft.length} titik). Ketuk titik pertama atau tekan ✓ Selesai untuk menutup.` : cpMode === "addsp" ? "➕ Ketuk di dalam pad untuk menambah spacer." : cpMode === "ins" ? "➕ Ketuk sisi pad untuk menyisipkan titik." : `${pl.length} pad${p ? ` • dipilih ${p.label}: ${p.motors.length} dinamo` : ""}${un.length ? ` • ⚠️ ${un.length} dinamo belum tertopang pad` : ""}`;
+  }
+  ["padDrawBtn", "padAddSpBtn", "padInsBtn"].forEach(id => { const b = $(id); if (b) b.classList.toggle("active", (id === "padDrawBtn" && cpMode === "draw") || (id === "padAddSpBtn" && cpMode === "addsp") || (id === "padInsBtn" && cpMode === "ins")); });
+}
+function cpCommit(msg) { dxfFreshStart = false; readInputs(); computeGeometry(); cpRefresh(false); renderCAD(); autoSaveLastState(); if (msg) showToast(msg); }
+function cpToCustom() {
+  const pl = getMezzPads(); if (!pl.length) return showToast("Belum ada pad. Aktifkan lubang baut dinamo dan pilih dinamo N20/GA12.");
+  pushUndoSnapshot();
+  customPads = pl.map(pd => ({ poly: [{ x: pd.x0, y: pd.y0 }, { x: pd.x1, y: pd.y0 }, { x: pd.x1, y: pd.y1 }, { x: pd.x0, y: pd.y1 }].map(q => ({ x: +q.x.toFixed(3), y: +q.y.toFixed(3) })), spacers: pd.spacers.map(s => ({ x: +s.x.toFixed(2), y: +s.y.toFixed(2) })) }));
+  cpSel = 0; cpMode = "none"; cpCommit("✏️ Pad sekarang bebas diedit: seret titik sudut, tambah titik, ubah spacer, atau gambar pad baru.");
+}
+function cpToAuto() { pushUndoSnapshot(); customPads = null; cpSel = -1; cpMode = "none"; cpDraft = []; cpCommit("↩️ Kembali ke pad otomatis per dinamo."); }
+function cpSelect(v) { cpSel = parseInt(v); cpSpSel = -1; cpRefresh(false); renderCAD(); }
+function cpSetMode(m) { cpMode = cpMode === m ? "none" : m; cpDraft = []; cpRefresh(false); renderCAD(); }
+function cpStartDraw() { if (!customPads) return; cpMode = "draw"; cpDraft = []; cpRefresh(false); renderCAD(); showToast("✏️ Ketuk titik-titik sudut pad. Snap grid mengikuti tombol ▦ Grid sasis."); }
+function cpFinishDraw() {
+  if (cpDraft.length < 3) return showToast("Minimal 3 titik.");
+  pushUndoSnapshot(); const poly = chCleanPoly(cpDraft);
+  if (lfPolySelfIntersects(poly)) return showToast("⚠️ Garis pad bersilangan. Ulangi atau Batal.");
+  customPads.push({ poly, spacers: null }); cpSel = customPads.length - 1; cpMode = "none"; cpDraft = []; cpCommit("✓ Pad baru dibuat. Spacer dibuat otomatis; dinamo di dalam pad ikut tertopang.");
+}
+function cpCancelDraw() { cpMode = "none"; cpDraft = []; cpRefresh(false); renderCAD(); }
+function cpUndoPt() { cpDraft.pop(); cpRefresh(false); renderCAD(); }
+function cpDelPad() { if (!customPads || cpSel < 0) return; pushUndoSnapshot(); customPads.splice(cpSel, 1); cpSel = customPads.length ? 0 : -1; if (!customPads.length) customPads = null; cpCommit("🗑 Pad dihapus."); }
+function cpMirrorPad() {
+  if (!customPads || !customPads[cpSel]) return; pushUndoSnapshot(); const cp = customPads[cpSel];
+  const np = { poly: chCleanPoly(cp.poly.map(q => ({ x: -q.x, y: q.y }))), spacers: Array.isArray(cp.spacers) ? cp.spacers.map(q => ({ x: -q.x, y: q.y })) : null };
+  customPads.push(np); cpSel = customPads.length - 1; cpCommit("⇄ Pad disalin ke sisi lawan (mirror kiri-kanan).");
+}
+function cpMatchAll() {   // bentuk pad terpilih disalin ke semua pad lain (mirror bila di sisi lawan), titik pusat disesuaikan ke pusat pad tujuan
+  if (!customPads || customPads.length < 2 || !customPads[cpSel]) return showToast("Butuh minimal 2 pad.");
+  pushUndoSnapshot(); const src = customPads[cpSel], sc = cpCentroid(src.poly);
+  customPads.forEach((cp, i) => {
+    if (i === cpSel) return; const tc = cpCentroid(cp.poly), flip = (sc.x * tc.x < 0) ? -1 : 1;
+    const f = q => ({ x: +(tc.x + flip * (q.x - sc.x)).toFixed(3), y: +(tc.y + (q.y - sc.y)).toFixed(3) });
+    cp.poly = chCleanPoly(src.poly.map(f)); cp.spacers = Array.isArray(src.spacers) ? src.spacers.map(f) : null;
+  });
+  cpCommit("✓ Bentuk pad disamakan ke semua pad.");
+}
+function cpSpacerAuto() { if (!customPads || !customPads[cpSel]) return; pushUndoSnapshot(); customPads[cpSel].spacers = null; cpSpSel = -1; cpCommit("↺ Spacer kembali otomatis."); }
+function cpDelSpacer() {
+  if (!customPads || !customPads[cpSel] || cpSpSel < 0) return showToast("Pilih spacer dulu (ketuk titik spacer).");
+  pushUndoSnapshot(); const cp = customPads[cpSel]; if (!Array.isArray(cp.spacers)) cp.spacers = getMezzPads()[cpSel].spacers.map(s => ({ x: s.x, y: s.y }));
+  cp.spacers.splice(cpSpSel, 1); cpSpSel = -1; cpCommit("🗑 Spacer dihapus.");
+}
+function cpDelVertex() {
+  if (!customPads || !customPads[cpSel] || cpPtSel < 0) return showToast("Pilih titik sudut dulu.");
+  const cp = customPads[cpSel]; if (cp.poly.length <= 3) return showToast("Pad minimal 3 titik.");
+  pushUndoSnapshot(); cp.poly.splice(cpPtSel, 1); cpPtSel = -1; cpCommit();
+}
+function cpFillet(all) {
+  if (!customPads || !customPads[cpSel]) return; const cp = customPads[cpSel], r = Math.max(0.5, numOrDef("padFilRad", 3));
+  if (!all && cpPtSel < 0) return showToast("Pilih titik sudut dulu, atau tekan Fillet Semua.");
+  pushUndoSnapshot(); cp.poly = chCleanPoly(chFilletPoly(cp.poly, r, all ? null : new Set([cpPtSel]))); cpPtSel = -1; cpCommit("◜ Fillet R" + r + " diterapkan.");
+}
+function cpPtInput() {
+  if (!customPads || !customPads[cpSel] || cpPtSel < 0) return; const q = customPads[cpSel].poly[cpPtSel]; if (!q) return;
+  pushUndoSnapshot(); q.x = numOrDef("padPtX", q.x); q.y = numOrDef("padPtY", q.y); cpCommit();
+}
+let cpPtSel = -1;
+function cpPointerDown(wPos) {
+  if (!customPads || !state || !state.motor || !state.motor.onPad || wallDrawActive || chDrawActive || layers.cleanBlueprint) return false;
+  const tol = 12 / Math.max(0.3, view.zoom), gp = { x: cpGrid(wPos.x), y: cpGrid(wPos.y) };
+  if (cpMode === "draw") {
+    if (cpDraft.length >= 3 && Math.hypot(cpDraft[0].x - wPos.x, cpDraft[0].y - wPos.y) < tol) { cpFinishDraw(); return true; }
+    cpDraft.push(gp); cpRefresh(false); renderCAD(); return true;
+  }
+  const cp = customPads[cpSel], pads = getMezzPads();
+  if (cp && cpMode === "addsp") {
+    if (!lfPtInPoly(wPos, cp.poly)) { showToast("Spacer harus di dalam pad."); return true; }
+    pushUndoSnapshot(); if (!Array.isArray(cp.spacers)) cp.spacers = pads[cpSel].spacers.map(s => ({ x: s.x, y: s.y }));
+    cp.spacers.push({ x: gp.x, y: gp.y }); cpSpSel = cp.spacers.length - 1; cpMode = "none"; cpCommit("➕ Spacer ditambah."); return true;
+  }
+  if (cp && cpMode === "ins") {
+    const P = cp.poly; let bi = -1, bd = tol;
+    for (let i = 0; i < P.length; i++) { const d = cpSegDist(wPos, P[i], P[(i + 1) % P.length]); if (d < bd) { bd = d; bi = i; } }
+    if (bi >= 0) { pushUndoSnapshot(); P.splice(bi + 1, 0, { x: gp.x, y: gp.y }); cpPtSel = bi + 1; cpMode = "none"; cpCommit("➕ Titik disisipkan."); return true; }
+    return true;
+  }
+  // spacer terpilih/manapun di pad terpilih
+  if (cp) {
+    const sps = pads[cpSel] ? pads[cpSel].spacers : [];
+    for (let i = 0; i < sps.length; i++) if (Math.hypot(sps[i].x - wPos.x, sps[i].y - wPos.y) < tol) {
+      pushUndoSnapshot(); if (!Array.isArray(cp.spacers)) cp.spacers = sps.map(s => ({ x: s.x, y: s.y }));
+      cpSpSel = i; cpPtSel = -1; cpDrag = { kind: "sp", i, moved: false }; cpRefresh(false); renderCAD(); return true;
+    }
+    for (let i = 0; i < cp.poly.length; i++) if (Math.hypot(cp.poly[i].x - wPos.x, cp.poly[i].y - wPos.y) < tol) {
+      pushUndoSnapshot(); cpPtSel = i; cpSpSel = -1; cpDrag = { kind: "pt", i, moved: false }; cpPtFields(); renderCAD(); return true;
+    }
+  }
+  // pilih pad lain / geser seluruh pad
+  const hit = customPads.findIndex(c => lfPtInPoly(wPos, c.poly));
+  if (hit < 0) return false;
+  cpSel = hit; cpPtSel = -1; cpSpSel = -1; pushUndoSnapshot();
+  cpDrag = { kind: "pad", start: { x: wPos.x, y: wPos.y }, base: customPads[hit].poly.map(q => ({ x: q.x, y: q.y })), sbase: Array.isArray(customPads[hit].spacers) ? customPads[hit].spacers.map(q => ({ x: q.x, y: q.y })) : null, moved: false };
+  cpRefresh(false); renderCAD(); return true;
+}
+function cpPtFields() { const q = customPads && customPads[cpSel] && customPads[cpSel].poly[cpPtSel]; if ($("padPtX")) $("padPtX").value = q ? q.x : ""; if ($("padPtY")) $("padPtY").value = q ? q.y : ""; }
+function cpPointerMove(wPos, free) {
+  if (!cpDrag || !customPads || !customPads[cpSel]) return; const cp = customPads[cpSel];
+  const gx = free ? wPos.x : cpGrid(wPos.x), gy = free ? wPos.y : cpGrid(wPos.y);
+  if (cpDrag.kind === "pt") { cp.poly[cpDrag.i] = { x: +gx.toFixed(3), y: +gy.toFixed(3) }; cpPtFields(); }
+  else if (cpDrag.kind === "sp") { cp.spacers[cpDrag.i] = { x: +gx.toFixed(2), y: +gy.toFixed(2) }; }
+  else { const dx = Math.round(wPos.x - cpDrag.start.x), dy = Math.round(wPos.y - cpDrag.start.y); cp.poly = cpDrag.base.map(q => ({ x: +(q.x + dx).toFixed(3), y: +(q.y + dy).toFixed(3) })); if (cpDrag.sbase) cp.spacers = cpDrag.sbase.map(q => ({ x: +(q.x + dx).toFixed(2), y: +(q.y + dy).toFixed(2) })); }
+  cpDrag.moved = true; computeGeometry(); renderCAD();
+}
+function cpPointerUp() {
+  if (!cpDrag) return; const moved = cpDrag.moved; cpDrag = null;
+  if (moved && customPads[cpSel]) { customPads[cpSel].poly = customPads[cpSel].poly.length >= 3 ? customPads[cpSel].poly : customPads[cpSel].poly; if (lfPolySelfIntersects(customPads[cpSel].poly)) showToast("⚠️ Garis pad bersilangan. Geser titik atau Undo."); }
+  cpCommit();
+}
+function drawCustomPadOverlay() {
+  if (!customPads || !state || !state.motor || !state.motor.onPad || layers.cleanBlueprint) return;
+  const z = Math.max(0.2, view.zoom), pads = getMezzPads(); ctx.save();
+  pads.forEach((pd, i) => {
+    const sel = i === cpSel;
+    if (sel) { ctx.beginPath(); pd.poly.forEach((q, k) => k ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y)); ctx.closePath(); ctx.strokeStyle = "#fbbf24"; ctx.lineWidth = 1.8 / z; ctx.setLineDash([]); ctx.stroke(); }
+    if (customPads[i]) customPads[i].poly.forEach((q, k) => { if (!sel) return; ctx.beginPath(); ctx.arc(q.x, q.y, (k === cpPtSel ? 5.5 : 4) / z, 0, Math.PI * 2); ctx.fillStyle = k === cpPtSel ? "#fbbf24" : "#f472b6"; ctx.fill(); ctx.lineWidth = 1 / z; ctx.strokeStyle = "#0f172a"; ctx.stroke(); });
+    if (sel) pd.spacers.forEach((sp, k) => { ctx.beginPath(); ctx.arc(sp.x, sp.y, (pd.spacerHoleD / 2) + 1.2, 0, Math.PI * 2); ctx.strokeStyle = k === cpSpSel ? "#fbbf24" : "#38bdf8"; ctx.lineWidth = 1.4 / z; ctx.stroke(); });
+  });
+  if (cpMode === "draw" && cpDraft.length) {
+    ctx.beginPath(); cpDraft.forEach((q, i) => i ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y)); ctx.strokeStyle = "#f472b6"; ctx.lineWidth = 2 / z; ctx.stroke();
+    cpDraft.forEach((q, i) => { ctx.beginPath(); ctx.arc(q.x, q.y, (i === 0 ? 6 : 4) / z, 0, Math.PI * 2); ctx.fillStyle = i === 0 ? "#fbbf24" : "#f472b6"; ctx.fill(); });
+  }
+  ctx.restore();
+}
+
 function getStackedUpperDeckData() {
   if (!state.stackedChassis) return null;
   const offsetX = state.W + 36;
@@ -2497,6 +2780,7 @@ function drawVerticalWalls2D() {
   });
 
   drawCustomChassisOverlay();
+  drawCustomPadOverlay();
 
   if (wallDrawActive && !chDrawActive) {
     const wallHex = $("wallColor")?.value || "#10b981";
@@ -2612,6 +2896,7 @@ function getTtSikuLShape(mb) {
   return { pts, housCx: (xw + xh) / 2, housCy: (mb.yMin + mb.yMax) / 2 };
 }
 function drawMotors() {
+  drawMezzPads2D();
   ctx.save();
   geom.motorBoxes.forEach(mb => {
     if (state.motor.form === "tt_siku") {
@@ -3699,6 +3984,7 @@ canvas.addEventListener("pointerdown", e => {
   const wPos = screenToWorld(sx, sy);
   view.lastX = sx; view.lastY = sy;
 
+  if (cpPointerDown(wPos)) { view.mode = "drag_cp"; return; }
   if (chPointerDown(wPos, e.shiftKey || e.ctrlKey || e.metaKey)) { view.mode = "drag_chpt"; return; }
 
   if (verticalWalls.length > 0) {
@@ -3758,6 +4044,7 @@ canvas.addEventListener("pointermove", e => {
   }
   const wPos = screenToWorld(sx, sy);
   if ($("cursorBadge")) $("cursorBadge").innerHTML = `X: <b>${wPos.x.toFixed(1)}</b> Y: <b>${wPos.y.toFixed(1)}</b> mm`;
+  if (view.mode === "drag_cp") { cpPointerMove(wPos, e.altKey); return; }
   if (view.mode === "drag_chpt") { chPointerMove(wPos, e.altKey); return; }
   if (view.mode === "drag_comp" && view.dragTarget) {
     let nx = Math.round(wPos.x - view.dragOffsetX), ny = Math.round(wPos.y - view.dragOffsetY);
@@ -3792,6 +4079,7 @@ function handlePointerEnd(e) {
     view.mode = "pan"; view.lastX = rem.x; view.lastY = rem.y; view.pinchDist = 0; pinchMidLast = null;
     return;
   }
+  if (view.mode === "drag_cp") { cpPointerUp(); view.mode = "none"; return; }
   if (view.mode === "drag_chpt") { chPointerUp(); view.mode = "none"; return; }
   if (view.mode === "drag_comp") { compSnapGuides = []; autoSaveLastState(); }
   view.mode = "none"; view.dragTarget = null; view.pinchDist = 0; pinchMidLast = null;
@@ -3857,6 +4145,7 @@ function chRecenter() {
   if (Math.abs(cx) < 0.005 && Math.abs(cy) < 0.005) return { dx: 0, dy: 0 };
   customChassisPoly.forEach(q => { q.x = +(q.x - cx).toFixed(3); q.y = +(q.y - cy).toFixed(3); });
   verticalWalls.forEach(w => (w.points || []).forEach(q => { q.x = +(q.x - cx).toFixed(3); q.y = +(q.y - cy).toFixed(3); }));
+  cpShift(-cx, -cy);
   ["battery", "mcu", "driver", "driver2", "reg"].forEach(k => { const t = compTransform[k]; if (t) { t.x = +(t.x - cx).toFixed(2); t.y = +(t.y - cy).toFixed(2); } });
   return { dx: -cx, dy: -cy };
 }
@@ -4392,6 +4681,8 @@ function getMotorWallBracketPlan() {
       }
     }
   });
+  const elv = Number(state.motor.axleElev) || 0;
+  if (isTt && elv > 0) plans.forEach(p => { p.holes.forEach(h => { h.h += elv; }); p.axle.h += elv; });   // elevasi poros: lubang as & baut ikut naik
   return plans;
 }
 
@@ -4826,7 +5117,7 @@ function offsetPolygonMm(pts, d) {
   }
   return out;
 }
-const KERF_OUTER_LAYERS = ["CUT_OUTER", "UPPER_CUT_OUTER", "WALL_CUT_OUTER"], KERF_INNER_LAYERS = ["CUT_INNER", "WALL_JOINT_INNER", "UPPER_CUT_INNER"];
+const KERF_OUTER_LAYERS = ["CUT_OUTER", "UPPER_CUT_OUTER", "WALL_CUT_OUTER", "MEZZ_CUT_OUTER"], KERF_INNER_LAYERS = ["CUT_INNER", "WALL_JOINT_INNER", "UPPER_CUT_INNER"];
 function kerfAdjustPoly(pts, layer) {
   const k = getKerfMm(); if (!k) return pts;
   if (KERF_OUTER_LAYERS.includes(layer)) return offsetPolygonMm(pts, k / 2);
@@ -4919,6 +5210,17 @@ function exportDXF() {
     upper.upperHoles.forEach(h => lines.push("0","CIRCLE","8","UPPER_DRILL","62","2","10",h.x.toFixed(3),"20",h.y.toFixed(3),"30","0","40",kerfCircleR(h.d / 2).toFixed(3)));
     wallStartX = Math.max(...upper.upperPoly.map(q => q.x)) + WALL_CUT_CLEARANCE_MM;   // bentangan dinding bergeser agar tidak menimpa Deck 2
   }
+  // Pad mezanine dinamo (layer MEZZ_CUT_OUTER / MEZZ_DRILL), berjajar di kiri sasis utama
+  let mezzCount = 0;
+  try {
+    getMezzPadsDXFLayout().forEach(({ pd, dx, dy }) => {
+      const mv = q => ({ x: q.x + dx, y: q.y + dy }), poly = pd.poly.map(mv), hs = [...pd.holes.map(mv).map((q, i) => ({ ...q, d: pd.holes[i].d })), ...pd.spacers.map(mv).map(q => ({ ...q, d: pd.spacerHoleD }))];
+      addPoly(poly, "MEZZ_CUT_OUTER", 1); mezzCount++;
+      hs.forEach(h => lines.push("0","CIRCLE","8","MEZZ_DRILL","62","2","10",h.x.toFixed(3),"20",h.y.toFixed(3),"30","0","40",kerfCircleR(h.d / 2).toFixed(3)));
+      addPartLabelDXF(lines, pd.label, poly, [], hs);
+      if (state.assyMarks !== false) pd.spacers.forEach((sp, k) => { const t = `${pd.label}${String.fromCharCode(97 + k)}`; assyDxfText(lines, { x: sp.x + dx, y: sp.y + dy + pd.spacerHoleD / 2 + 1.6, h: ASSY_H, text: t }); assyDxfText(lines, { x: sp.x, y: sp.y + pd.spacerHoleD / 2 + 1.6, h: ASSY_H, text: t }); });
+    });
+  } catch (e) {}
   // Layer ENGRAVE: tanda depan (segitiga + teks FRONT), hanya jika opsi "Ukiran Tanda Depan" aktif
   if (state.engraveFrontMark) {
     let fy = state.shape === "lf_tbone" ? getLfMetrics().headFrontY - 5 : geom.hl - 8;
@@ -4929,7 +5231,7 @@ function exportDXF() {
   const wallPartCount = appendWallPartsToDXF(lines, addPoly, wallStartX);
   lines.push("0","ENDSEC","0","EOF");
   triggerDownload(new Blob([lines.join("\n")], { type: "application/dxf" }), `${currentProjectName.replace(/[^a-zA-Z0-9_-]/g, "_")}.dxf`);
-  showToast(wallPartCount > 0 ? `📐 File DXF R12 berhasil diekspor! (+${wallPartCount} panel dinding${upper ? ", +Deck 2" : ""})` : `📐 File DXF R12 berhasil diekspor!${upper ? " (+Deck 2)" : ""}`);
+  showToast(wallPartCount > 0 ? `📐 File DXF R12 berhasil diekspor! (+${wallPartCount} panel dinding${upper ? ", +Deck 2" : ""}${mezzCount ? ", +" + mezzCount + " pad mezanine" : ""})` : `📐 File DXF R12 berhasil diekspor!${upper ? " (+Deck 2)" : ""}`);
 }
 function exportSVG1to1() {
   const outer = getChassisPolygon(false), inner = [...getWeightReductionPolygons(), ...getZipTiePolygons()], holes = getAllDrillHoles().filter(h => !h.isUpper);
@@ -4974,6 +5276,16 @@ function computeFastenerList() {
     add("Sasis tumpuk", `Spacer/standoff (tinggi ${state.spacerHeight} mm)`, n, `M3 × ${state.spacerHeight} mm`, "jantan–betina");
     add("Sasis tumpuk", "Baut M3 pengunci spacer", n * 2, "M3 × 6 mm", "atas dan bawah");
   }
+  // 3b. Pad mezanine dinamo
+  try {
+    const pads = getMezzPads();
+    if (pads.length) {
+      const n = pads.reduce((a, pd) => a + pd.spacers.length, 0), L = pads[0].spacerLen;
+      add("Pad mezanine", `Spacer/standoff pad dinamo (tinggi ${L.toFixed(1)} mm)`, n, `M3 × ${Math.round(L)} mm`, `bulatkan ke ukuran standar; selisih ${(L - Math.round(L)).toFixed(1)} mm pakai shim/washer`);
+      add("Pad mezanine", "Baut M3 pengunci spacer pad", n * 2, "M3 × 6 mm", "atas dan bawah");
+      add("Pad mezanine", `Pad mezanine ${pads[0].thick} mm`, pads.length, `${(pads[0].x1 - pads[0].x0).toFixed(1)} × ${(pads[0].y1 - pads[0].y0).toFixed(1)} mm`, "layer MEZZ_CUT_OUTER");
+    }
+  } catch (e) {}
   // 4. Lubang di dek (braket motor N20, caster)
   const g = {};
   getAllDrillHoles().forEach(h => { if (h.isSpacer || h.d > 4.6) return; const kind = (h.isCaster || !h.isMotor) ? "Caster" : "Braket motor (dek)"; const key = kind + "|" + boltSizeForHole(h.d) + "|" + h.d; g[key] = (g[key] || 0) + 1; });
@@ -5191,8 +5503,41 @@ function runDesignAudit() {
       add("ball", "Bola Caster", st, msgs.length ? msgs.join(" • ") + "." : `Bola caster ${cbs.map(c => "Ø" + c.ballDia + (c.auto ? " (otomatis)" : "")).join(", ")} muat di bawah plat (ground clearance ${cbs[0].gc.toFixed(1)} mm).`, fx);
     }
   }
+  if (state.motor && state.motor.onPad) {   // pad mezanine dinamo
+    const pads = getMezzPads(), msgs = [], poly = getChassisPolygon(false); let st = "pass";
+    if (!state.genMotorMounts) { msgs.push("Opsi 'lubang baut dinamo' mati sehingga pad dan lubang spacer tidak dibuat."); st = "warn"; }
+    pads.forEach(pd => {
+      if (pd.spacerLen < 1) { msgs.push(`${pd.label}: elevasi ${pd.elev.toFixed(1)} mm tidak cukup untuk tebal pad ${pd.thick} mm + spacer (spacer ${pd.spacerLen.toFixed(1)} mm). Kurangi tebal pad atau naikkan elevasi.`); st = "fail"; }
+      else if (pd.spacerLen > 25 && st !== "fail") { msgs.push(`${pd.label}: spacer ${pd.spacerLen.toFixed(1)} mm cukup panjang (goyang). Pertimbangkan dinding penyangga.`); st = "warn"; }
+      const pc = { x: (pd.x0 + pd.x1) / 2, y: (pd.y0 + pd.y1) / 2 }, inP = q => lfPtInPoly({ x: q.x + (pc.x - q.x) * 0.01, y: q.y + (pc.y - q.y) * 0.01 }, poly);   // titik tepat di tepi coakan: geser sedikit ke dalam
+      const edgePts = []; pd.poly.forEach((q, k) => { const q2 = pd.poly[(k + 1) % pd.poly.length]; [0.25, 0.5, 0.75].forEach(t => edgePts.push({ x: q.x + (q2.x - q.x) * t, y: q.y + (q2.y - q.y) * t })); });
+      if (!pd.poly.every(inP) || !edgePts.every(inP) || [...pd.spacers, ...pd.holes].some(q => !inP(q))) { msgs.push(`${pd.label}: pad/spacer keluar dari plat sasis.`); st = "fail"; }
+      geom.elecBoxes.forEach(eb => { if (eb.deckLevel !== "upper" && pd.spacers.some(sp => sp.x > eb.xMin - 1 && sp.x < eb.xMax + 1 && sp.y > eb.yMin - 1 && sp.y < eb.yMax + 1)) { msgs.push(`${pd.label}: spacer menimpa ${eb.label}.`); if (st !== "fail") st = "warn"; } });
+    });
+    for (let i = 0; i < pads.length; i++) for (let j = i + 1; j < pads.length; j++) { const a = pads[i], b = pads[j]; if (a.x0 < b.x1 && a.x1 > b.x0 && a.y0 < b.y1 && a.y1 > b.y0 && cpPolysOverlap(a.poly, b.poly)) { msgs.push(`${a.label} dan ${b.label} saling menimpa.`); st = "fail"; } }
+    if (customPads) {   // pad bebas: tiap dinamo harus tertopang, pad tanpa dinamo, spacer, komponen di bawah pad, lubang baut tertutup pad
+      const un = cpUncoveredMotors(); if (un.length) { msgs.push(`${un.length} dinamo belum tertopang pad (titik tengah dinamo harus berada di dalam pad).`); st = "fail"; }
+      pads.forEach(pd => {
+        if (!pd.motors.length) { msgs.push(`${pd.label}: tidak menopang dinamo mana pun.`); if (st !== "fail") st = "warn"; }
+        if (pd.spacers.length < 2) { msgs.push(`${pd.label}: butuh minimal 2 spacer (sekarang ${pd.spacers.length}).`); st = "fail"; }
+        pd.holes.forEach(h => { const e = cpEdgeDist(h, pd.poly); if (e - h.d / 2 < 2.45) { msgs.push(`${pd.label}: lubang baut dinamo terlalu dekat tepi pad (sisa ${(e - h.d / 2).toFixed(1)} mm, minimal 2,5 mm).`); if (st !== "fail") st = "warn"; } });
+        pd.spacers.forEach(sp => { const e = cpEdgeDist(sp, pd.poly); if (!lfPtInPoly(sp, pd.poly) || e - pd.spacerHoleD / 2 < 1.95) { msgs.push(`${pd.label}: spacer terlalu dekat tepi pad atau di luar pad.`); if (st !== "fail") st = "warn"; } });
+        pd.spacers.forEach(sp => (geom.motorBoxes || []).forEach(mb => { if (pd.motors.includes(geom.motorBoxes.indexOf(mb)) && sp.x > mb.xMin - 2.5 && sp.x < mb.xMax + 2.5 && sp.y > mb.yMin - 2.5 && sp.y < mb.yMax + 2.5) { msgs.push(`${pd.label}: spacer menimpa badan dinamo.`); st = "fail"; } }));
+        geom.elecBoxes.forEach(eb => { if (eb.deckLevel !== "upper" && lfPtInPoly({ x: eb.cx, y: eb.cy }, pd.poly)) { msgs.push(`${pd.label}: ${eb.label} berada di bawah pad, tingginya harus kurang dari spacer ${pd.spacerLen.toFixed(1)} mm.`); if (st !== "fail") st = "warn"; } });
+      });
+    }
+    add("mezz", "Pad Mezanine Dinamo", st, msgs.length ? msgs.join(" • ") : `${pads.length} pad, spacer ${pads[0] ? pads[0].spacerLen.toFixed(1) : 0} mm × ${pads[0] ? pads[0].spacers.length : 0} per pad, tebal pad ${pads[0] ? pads[0].thick : 0} mm, semuanya di dalam plat.`);
+  }
   { // ground clearance = Ø ban/2 − tinggi as dari permukaan plat − tebal plat
     const gcv = getTireElevationMetrics().groundClearance;
+    const tg = getTireElevationMetrics();
+    if (tg.mode !== "auto" && gcv >= 2) {
+      const unmet = tg.wanted > 0 && !state.motor.wallBracket && !state.motor.onPad, miss = tg.mode === "target" && Number.isFinite(tg.target) && Math.abs(gcv - tg.target) > 0.6;
+      add("gc", "Ground Clearance", unmet ? "warn" : (miss ? "warn" : "pass"),
+        unmet ? `Elevasi poros ${tg.wanted.toFixed(1)} mm diminta, tetapi dinamo ${state.motor.short || state.motor.name} tidak punya dudukan yang bisa dinaikkan. GC aktual ${gcv.toFixed(1)} mm.`
+        : miss ? `GC aktual ${gcv.toFixed(1)} mm, target ${tg.target} mm (elevasi hanya bisa menurunkan GC dari nilai alami ${Number(tg.gcNatural).toFixed(1)} mm).`
+        : `GC aktual ${gcv.toFixed(1)} mm${tg.mode === "target" ? ` sesuai target ${tg.target} mm` : ""} dengan elevasi poros +${tg.axleElev.toFixed(1)} mm (alami ${Number(tg.gcNatural).toFixed(1)} mm).`);
+    }
     if (gcv < 2) add("gc", "Ground Clearance", gcv < 0 ? "fail" : "warn", `Ground clearance ${gcv.toFixed(1)} mm (= Ø${state.wheelDia}/2 − ${getTireElevationMetrics().shaftOffsetAboveDeck} − ${state.thickness} mm plat). ${gcv < 0 ? "Plat berada di bawah permukaan lantai — perbesar ban atau pilih dinamo dengan as lebih rendah." : "Terlalu rendah, plat mudah menggesek lantai."}`);
   }
 
@@ -5490,7 +5835,7 @@ function buildAuditFormulaHtml(id, res) {
     }
     case "gc": {
       const te = getTireElevationMetrics();
-      return row("GC = Ø<sub>ban</sub>/2 − T<sub>as dari permukaan plat</sub> − T<sub>plat</sub><br>Kriteria: ≥ 2 mm Lulus · 0–2 mm Peringatan · &lt; 0 Gagal", `GC = ${state.wheelDia}/2 − ${te.shaftOffsetAboveDeck} − ${state.thickness} = <b>${rptN(te.groundClearance, 1)} mm</b>`);
+      return row("GC = Ø<sub>ban</sub>/2 − (T<sub>as alami</sub> + elevasi) − T<sub>plat</sub><br>Kriteria: ≥ 2 mm Lulus · 0–2 mm Peringatan · &lt; 0 Gagal", `GC = ${state.wheelDia}/2 − (${te.shaftNatural} + ${rptN(te.axleElev, 1)}) − ${state.thickness} = <b>${rptN(te.groundClearance, 1)} mm</b>`);
     }
     case "tip": {
       const st = getStabilityMetrics();

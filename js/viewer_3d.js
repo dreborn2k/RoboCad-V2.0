@@ -691,7 +691,7 @@ function createMotorMesh(motorKey, side, wheelCenterX, mountEdgeX, flipDir = 1) 
         d: mSpec.w,
         h: mSpec.h || mSpec.w,
         gb: mSpec.gbLen || Math.round(mSpec.l * 0.38),
-        sz: mSpec.shaftOffsetZ || ((mSpec.h || mSpec.w) / 2),
+        sz: mSpec.shaftOffsetNatural || mSpec.shaftOffsetZ || ((mSpec.h || mSpec.w) / 2),   // tinggi as alami; elevasi ditambahkan saat penempatan
         sd: mSpec.shaftD || 4
       }
     : ({
@@ -1240,6 +1240,26 @@ function buildRobot3D(design) {
     });
   }
 
+  // Pad mezanine dinamo (N20/GA12 dinaikkan di atas spacer agar plat utama turun)
+  const mezzPads = Array.isArray(lay.mezzPads) ? lay.mezzPads : [];
+  mezzPads.forEach((pd, pi) => {
+    const padTopZ = deckTopZ + pd.elev + explodeDist * 0.7, pth = pd.thick || thickness;
+    const pm = createExtrudedPlateMesh(pd.poly, [], [...pd.holes, ...pd.spacers.map(sp => ({ x: sp.x, y: sp.y, d: pd.spacerHoleD }))], pth, plateMat);
+    pm.position.y = padTopZ;
+    pm.userData.partLabel = `Pad Mezanine ${pd.label} (+${pd.elev.toFixed(1)} mm, tebal ${pth} mm)`;
+    layerTag(pm, `chassis/pad${pi}`, `Pad Mezanine ${pd.label}`, "chassis");
+    layerGroups.chassis.add(pm);
+    addWireframeOverlay(pm, 0x38bdf8, 0.35);
+    const pMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.25, metalness: 0.85 });
+    pd.spacers.forEach(sp => {
+      const sm = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 2.6, Math.max(0.5, pd.spacerLen), 6), pMat);
+      sm.position.set(sp.x, deckTopZ + pd.spacerLen / 2 + explodeDist * 0.35, -sp.y);
+      sm.userData.partLabel = `Spacer Pad ${pd.label} M3 (${pd.spacerLen.toFixed(1)} mm)`;
+      layerTag(sm, "hardware/spacer", "Spacer Kuningan", "hardware");
+      layerGroups.hardware.add(sm);
+    });
+  });
+
   const axlesY = lay.axlesY || [0];
   const hw = (parseFloat(inp.chassisWidth) || 165) / 2;
   const mountEdgeX = hw - (lay.wellWidth || 0);
@@ -1263,7 +1283,7 @@ function buildRobot3D(design) {
       const motorAnchorX = customPartModels.motor
         ? sign * Math.max(0, mEdgeX - motorBodyLen / 2)
         : sign * mEdgeX;
-      mMesh.position.set(motorAnchorX, deckTopZ + explodeDist * 0.35, -ay);
+      mMesh.position.set(motorAnchorX, deckTopZ + explodeDist * (mezzPads.length ? 1.05 : 0.35) + (parseFloat(lay.motorSpec && lay.motorSpec.axleElev) || 0), -ay);   // dinamo braket dinding naik sebesar elevasi poros
       applyUnifiedSlotTransform(mMesh, "motor", sign);
       layerTag(mMesh, `motors/${idx}${side}`, `Dinamo${axName} ${side === "L" ? "Kiri" : "Kanan"}`, "motors");
       layerGroups.motors.add(mMesh);
