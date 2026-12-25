@@ -2596,7 +2596,7 @@ function drawCadUxOverlay() {
 function objFlashSet(pts, closed) { objFlash = { pts, closed: !!closed, until: Date.now() + 1600 }; renderCAD(); }
 
 /* ---- Browser objek + properti kontekstual ---- */
-function objToggleGroup(g) { objGroupsOpen[g] = !(objGroupsOpen[g] !== false); objPanelSig = ""; renderObjPanel(); }
+function objToggleGroup(g) { objGroupsOpen[g] = !objGroupsOpen[g]; objPanelSig = ""; renderObjPanel(); }
 function objSelect(type, id) {
   objSel = { type, id };
   try {
@@ -2645,7 +2645,7 @@ function renderObjPanel() {
   let pads = []; try { pads = (state.motor && state.motor.onPad) ? getMezzPads() : []; } catch (e) {}
   const sig = JSON.stringify([state.shape, state.W, state.L, (verticalWalls || []).map(w => [w.id, w.name, w.visible, w.locked, w.height, (w.points || []).length]), pads.map((p, i) => [p.label, p.motors && p.motors.length, customPads && customPads[i] ? [customPads[i].name, customPads[i].locked] : 0]), (geom.motorBoxes || []).length, (geom.elecBoxes || []).map(e => e.key), objSel, cpSel, selectedWallId, objGroupsOpen]);
   if (sig === objPanelSig) return; if (box.contains(document.activeElement) && document.activeElement.tagName === "INPUT") return; objPanelSig = sig;
-  const grp = (g, title, n, inner) => { const o = objGroupsOpen[g] !== false; return `<div class="ob-grp"><button type="button" class="ob-ghead" onclick="objToggleGroup('${g}')"><span class="ob-car ${o ? "open" : ""}">▸</span>${title}<em>${n}</em></button>${o ? `<div class="ob-list">${inner}</div>` : ""}</div>`; };
+  const grp = (g, title, n, inner) => { const o = objGroupsOpen[g] === true; return `<div class="ob-grp"><button type="button" class="ob-ghead" onclick="objToggleGroup('${g}')"><span class="ob-car ${o ? "open" : ""}">▸</span>${title}<em>${n}</em></button>${o ? `<div class="ob-list">${inner}</div>` : ""}</div>`; };
   const isSel = (t, i) => objSel && objSel.type === t && String(objSel.id) === String(i) ? " sel" : "";
   const act = (type, id, o) => `<span class="ob-acts">${o.vis ? `<button type="button" title="Tampil/sembunyi" onclick="event.stopPropagation();objToggle('vis','${type}','${id}')">${o.visible === false ? "🙈" : "👁"}</button>` : ""}${o.lock ? `<button type="button" title="Kunci" onclick="event.stopPropagation();objToggle('lock','${type}','${id}')">${o.locked ? "🔒" : "🔓"}</button>` : ""}${o.ren ? `<button type="button" title="Ganti nama" onclick="event.stopPropagation();objRename('${type}','${id}')">✎</button>` : ""}<button type="button" title="Edit" onclick="event.stopPropagation();objEdit('${type}','${id}')">⚙</button>${o.del ? `<button type="button" title="Hapus" onclick="event.stopPropagation();objDelete('${type}','${id}')">🗑</button>` : ""}</span>`;
   let html = "";
