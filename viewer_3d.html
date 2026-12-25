@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#0B0F19">
 <link rel="icon" href="data:,">
 <title>RoboCAD 3D Viewer — By DmarchX Robotic</title>
-<link rel="stylesheet" href="css/viewer_3d.css?v=20261225e">
+<link rel="stylesheet" href="css/viewer_3d.css?v=20261226b">
 </head>
 <body>
 <input type="file" id="jsonImport3D" accept=".json,.robocad.json" style="display:none" onchange="handleImport3DJson(event)">
@@ -48,7 +48,7 @@
     <div class="pill-group">
       <div class="drop-pill-wrap">
         <button type="button" class="drop-pill-btn" onclick="toggleDropMenu('menuLayers', this, event)">👁️ Layer ▾</button>
-        <div class="dropdown-panel" id="menuLayers" style="min-width:255px;">
+        <div class="dropdown-panel" id="menuLayers" style="min-width:0;">
           <div class="drop-sec-title">Visibilitas Komponen 3D</div>
           <div class="layer-toggle-grid">
             <button type="button" class="layer-chip on" id="chkChassis" title="Plat Sasis" aria-label="Plat Sasis" onclick="toggleLayer3D('chassis',this)">📐<span class="chip-t">Plat Sasis</span></button>
@@ -244,6 +244,7 @@
         <button type="button" class="cam-pop-btn" onclick="setCameraPreset('top')" title="Tampak Atas">TOP</button>
         <button type="button" class="cam-pop-btn" onclick="setCameraPreset('front')" title="Tampak Depan">FRT</button>
         <button type="button" class="cam-pop-btn" onclick="setCameraPreset('side')" title="Tampak Samping">SIDE</button>
+        <button type="button" class="cam-pop-btn" onclick="setCameraPreset('bottom')" title="Tampak Bawah">BTM</button>
       </div>
       <div class="cam-pop-grid">
         <button type="button" class="cam-pop-btn" onclick="zoomCamera(0.84)" title="Zoom In">🔍+</button>
@@ -522,6 +523,6 @@
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/exporters/GLTFExporter.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/occt-import-js@0.0.12/dist/occt-import-js.js"></script>
-<script src="js/viewer_3d.js?v=20261225e"></script>
+<script src="js/viewer_3d.js?v=20261226b"></script>
 </body>
 </html>

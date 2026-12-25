@@ -167,3 +167,14 @@ Tambahan penting saat mengubah geometri:
 - **Alat ukur** (📏): ketuk dua titik untuk jarak, ΔX, ΔY, dan sudut.
 - **Input angka langsung**: saat menggambar muncul kotak input. Format: `x,y` (absolut), `@dx,dy` (relatif), `panjang<sudut` (polar relatif, sudut dari sumbu +X berlawanan jarum jam), `panjang` (searah kursor). `Enter` kosong = selesai, `u` = undo titik.
 - **Browser objek** (🗂): daftar Sasis, Pad, Dinding, Dinamo, Komponen yang bisa dilipat. Ketuk untuk memilih dan menyorot di kanvas; dinding punya tombol tampil/sembunyi, kunci, ganti nama, edit, hapus; pad bebas punya kunci, ganti nama, hapus. Panel Properti di bawah menampilkan ringkasan objek terpilih dan tombol menuju panel edit yang sesuai.
+
+
+## Lubang as & baut dinamo pada dinding vertikal
+- **Dinamo berbracket dinding** (JGA25, JGB37, TT, Custom): 2–6 lubang baut dan 1 lubang as dibuat otomatis pada dinding di tepi dalam coakan ban. TT Vertikal juga butuh dinding pasangan di muka dalam gearbox.
+- **Dinamo N20/GA12**: bila ada dinding vertikal di jalur poros (antara ujung badan dinamo dan sisi luar sasis), dinding otomatis diberi **lubang as** Ø = Ø poros + 3 mm, setinggi poros (ikut elevasi/pad). Tidak ada lubang baut karena baut ada di deck/pad.
+- **Check Design → "Lubang As & Baut Dinamo pada Dinding"**: menghitung jumlah lubang per dinding dan memberi peringatan bila dinding bracket tidak ada, dinding terlalu rendah (lubang tidak bisa dibuat; ada tombol perbaikan tinggi dinding), atau lubang terlalu dekat tepi panel.
+
+## Viewer 3D: orbit dari bawah & jendela Layer ringkas
+- Orbit kamera sekarang bisa memutar sampai melihat dari bawah body (batas phi = π−0.06). Mode simulator tetap dibatasi di atas lantai.
+- Preset kamera baru **BTM** (Tampak Bawah) di menu kamera.
+- Jendela Layer dibuat ringkas (lebar 208 px, chip & baris lebih kecil) dan semua kategori tree tertutup secara default; klik ▸ untuk membuka, atau tombol "Buka ▾".
