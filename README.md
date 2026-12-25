@@ -122,7 +122,7 @@ Kotak centang "Label Pasangan Rakitan" di editor mengaktifkan atau mematikannya.
 
 ## Viewer 3D (`viewer_3d.html`)
 
-- **Layer:** delapan tombol ikon untuk kategori, ditambah daftar *Layer Detail Komponen*. Daftar ini bisa mematikan tiap deck, tiap dinding, tiap segmen dinding (A, B, C, …), tiap roda, dinamo, dan modul elektronik, serta baut, spacer, dan caster. Pilihan tersimpan di browser.
+- **Layer:** delapan tombol ikon untuk kategori, ditambah daftar *Layer Detail Komponen*. Daftar ini bisa mematikan tiap deck, tiap dinding, tiap segmen dinding (A, B, C, …), tiap roda, dinamo, dan modul elektronik, serta baut, spacer, dan caster. Pilihan tersimpan di browser. Setiap grup (kategori dan dinding bersegmen) punya tombol ▸ untuk dilipat/dibuka; tombol **Buka ▾ / Ciutkan ▸** melipat semua sekaligus. Status lipat tersimpan di browser.
 - **Exploded view:** slider 0–60 mm. Tiap segmen dinding bergeser sendiri sejauh 2× lebar tab, dan Deck 2 terangkat bersih dari ujung atas dinding.
 - **Material:** warna sasis dan dinding, termasuk warna solid, serta tampilan *wireframe* (outline saja, dengan garis belakang tersembunyi atau terlihat).
 - **Pencahayaan:** menu Studio.
@@ -158,3 +158,12 @@ Semua kode berupa JavaScript, HTML, dan CSS biasa tanpa framework dan tanpa lang
 Tambahan penting saat mengubah geometri:
 - Preset Soccer dan Sumo dijaga agar tidak berubah. Setelah mengubah geometri, bandingkan hasil DXF-nya dengan versi sebelumnya.
 - Data desain dikirim ke viewer lewat `serializeDesign()` di `js/index.js`. Desain lama perlu disimpan ulang dari editor agar viewer memakai data terbaru.
+
+
+## Pengalaman gambar ala software CAD
+- **Dock alat** di kiri kanvas: Pilih, Sasis, Dinding, Pad, Ukur, Snap objek, Browser objek, Undo, Redo, Pas layar, Bantuan. Redo juga ada di toolbar atas.
+- **Shortcut keyboard**: `V`/`Esc` pilih, `C` sasis, `W` dinding, `P` pad, `M` ukur, `S` snap objek, `G` snap grid, `O` objek, `F` pas layar, `Enter` selesai gambar, `Del` hapus titik/undo titik, `Ctrl+Z` undo, `Ctrl+Y` atau `Ctrl+Shift+Z` redo, `?` bantuan. Shortcut tidak aktif saat mengetik di kolom input.
+- **Snap objek** (tombol 🧲): endpoint (kotak), midpoint (segitiga), center (lingkaran), intersection (silang), origin (plus), dari kontur sasis, dinding, pad, dinamo, komponen, dan sumbu roda. Berlaku saat menggambar sasis/dinding/pad, menggeser titik, dan alat ukur.
+- **Alat ukur** (📏): ketuk dua titik untuk jarak, ΔX, ΔY, dan sudut.
+- **Input angka langsung**: saat menggambar muncul kotak input. Format: `x,y` (absolut), `@dx,dy` (relatif), `panjang<sudut` (polar relatif, sudut dari sumbu +X berlawanan jarum jam), `panjang` (searah kursor). `Enter` kosong = selesai, `u` = undo titik.
+- **Browser objek** (🗂): daftar Sasis, Pad, Dinding, Dinamo, Komponen yang bisa dilipat. Ketuk untuk memilih dan menyorot di kanvas; dinding punya tombol tampil/sembunyi, kunci, ganti nama, edit, hapus; pad bebas punya kunci, ganti nama, hapus. Panel Properti di bawah menampilkan ringkasan objek terpilih dan tombol menuju panel edit yang sesuai.

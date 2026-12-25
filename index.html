@@ -494,7 +494,40 @@
           <button type="button" class="tool-pill active" id="pillGrid" onclick="toggleLayer('grid')">Grid</button>
           <button type="button" class="tool-pill" id="pillBlueprint" onclick="toggleCleanBlueprint()">Blueprint</button>
           <button type="button" class="tool-pill" id="btnUndo" onclick="undoAction()" title="Batalkan Perubahan Terakhir">↩️ Undo</button>
+          <button type="button" class="tool-pill" id="btnRedo" onclick="redoAction()" title="Ulangi (Ctrl+Y)">↪️ Redo</button>
         </div>
+      </div>
+
+      <div class="cad-dock" id="cadDock">
+        <button type="button" id="dkSel" class="active" onclick="cadTool('select')" title="Pilih (V / Esc)">↖</button>
+        <button type="button" id="dkCh" onclick="cadTool('chassis')" title="Gambar sasis (C)">✏️</button>
+        <button type="button" id="dkWall" onclick="cadTool('wall')" title="Gambar dinding (W)">🧱</button>
+        <button type="button" id="dkPad" onclick="cadTool('pad')" title="Gambar pad (P)">🟪</button>
+        <button type="button" id="dkMeas" onclick="cadTool('measure')" title="Ukur jarak &amp; sudut (M)">📏</button>
+        <button type="button" id="dkSnap" class="active" onclick="cadTool('snap')" title="Snap objek (S)">🧲</button>
+        <button type="button" id="dkObj" onclick="cadTool('objects')" title="Browser objek (O)">🗂</button>
+        <button type="button" onclick="undoAction()" title="Undo (Ctrl+Z)">↩</button>
+        <button type="button" onclick="redoAction()" title="Redo (Ctrl+Y)">↪</button>
+        <button type="button" onclick="cadTool('fit')" title="Pas layar (F)">⤢</button>
+        <button type="button" onclick="cadTool('help')" title="Shortcut (?)">?</button>
+      </div>
+      <div class="cad-cmd" id="cadCmdBar" style="display:none;">
+        <span id="cadCmdHint">Dinding</span>
+        <input type="text" id="cadCmdInput" inputmode="text" autocomplete="off" placeholder="x,y  @dx,dy  panjang&lt;sudut  ⏎" aria-label="Input koordinat">
+        <button type="button" onclick="cadCmdSubmit()">⏎</button>
+      </div>
+      <div class="obj-panel" id="objPanel">
+        <div class="obj-head"><b>🗂 Objek</b><button type="button" onclick="cadTool('objects')" aria-label="Tutup">✕</button></div>
+        <div class="obj-body" id="objBody"></div>
+      </div>
+      <div class="cad-help" id="cadHelp" onclick="this.classList.remove('visible')">
+        <b>Shortcut</b>
+        <div><kbd>V</kbd>/<kbd>Esc</kbd> pilih • <kbd>C</kbd> sasis • <kbd>W</kbd> dinding • <kbd>P</kbd> pad • <kbd>M</kbd> ukur</div>
+        <div><kbd>S</kbd> snap objek • <kbd>G</kbd> snap grid • <kbd>O</kbd> objek • <kbd>F</kbd> pas layar</div>
+        <div><kbd>Enter</kbd> selesai gambar • <kbd>Del</kbd> hapus titik/undo titik</div>
+        <div><kbd>Ctrl+Z</kbd> undo • <kbd>Ctrl+Y</kbd> redo</div>
+        <div>Saat menggambar, ketik: <code>25,10</code> • <code>@10,-5</code> • <code>30&lt;45</code> • <code>20</code> (arah kursor), <kbd>Enter</kbd> kosong = selesai, <code>u</code> = undo titik</div>
+        <small>Ketuk untuk menutup</small>
       </div>
 
       <!-- VIRTUAL D-PAD JOYSTICK FOR VERTICAL WALL -->
