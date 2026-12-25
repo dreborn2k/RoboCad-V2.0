@@ -143,7 +143,9 @@ const camState = {
 };
 
 function updateCameraTransform() {
-  camState.phi = Math.max(0.06, Math.min(Math.PI * 0.49, camState.phi));
+  let maxPhi = Math.PI - 0.06;   // boleh memutar sampai melihat dari bawah body
+  try { if (SIM && SIM.on) maxPhi = Math.PI * 0.49; } catch (e) {}   // simulator: tetap di atas lantai
+  camState.phi = Math.max(0.06, Math.min(maxPhi, camState.phi));
   camState.radius = Math.max(65, Math.min(camMaxRadius, camState.radius));
   camera.position.set(
     camState.target.x + camState.radius * Math.sin(camState.phi) * Math.sin(camState.theta),
@@ -1419,8 +1421,8 @@ function renderLayerTree() {
   LAYER_CATS.forEach(([cat, label]) => {
     const ch = kids(cat);
     if (!ch.length) return;
-    html += `<div class="lt-cat"><label class="lt-row lt-d0 lt-head">${caret(cat, true, true)}<input type="checkbox" data-cat="${cat}" ${opts[cat] ? "checked" : ""} onchange="layerToggleCat('${cat}',this.checked)"><span>${esc(label)}</span><em>${ch.length}</em></label>`;
-    html += `<div data-ch="${esc(cat)}" style="${ltIsOpen(cat, true) ? "" : "display:none"}">`;
+    html += `<div class="lt-cat"><label class="lt-row lt-d0 lt-head">${caret(cat, false, true)}<input type="checkbox" data-cat="${cat}" ${opts[cat] ? "checked" : ""} onchange="layerToggleCat('${cat}',this.checked)"><span>${esc(label)}</span><em>${ch.length}</em></label>`;
+    html += `<div data-ch="${esc(cat)}" style="${ltIsOpen(cat, false) ? "" : "display:none"}">`;
     ch.forEach(r => {
       const k2 = kids(r.id);
       html += row(r, 1, k2.length > 0);
@@ -1525,6 +1527,8 @@ function toggleAutoSpin() {
 function setCameraPreset(mode) {
   if (mode === "top") {
     camState.theta = 0; camState.phi = 0.08; camState.radius = 320;
+  } else if (mode === "bottom") {
+    camState.theta = 0; camState.phi = Math.PI - 0.08; camState.radius = 320;
   } else if (mode === "front") {
     camState.theta = 0; camState.phi = Math.PI * 0.44; camState.radius = 285;
   } else if (mode === "side") {

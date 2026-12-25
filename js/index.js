@@ -627,7 +627,7 @@ function serializeDesign(name) {
       const wallHeight = Math.max(6, parseFloat($("wallHeight")?.value) || state.spacerHeight || 25);
       const wallJointType = $("wallJointType")?.value || "tslot";
       const wallCornerJoint = $("wallCornerJoint")?.value || "tslot_corner";
-      const motorWallBySeg = (state.genMotorMounts && isWallBracketMotor(state.motor)) ? getMotorWallBracketHoles().bySeg : new Map();
+      const motorWallBySeg = getMotorWallBracketHoles().bySeg;
       const motorHolesOf = wid => {
         const out = [];
         motorWallBySeg.forEach((list, key) => {
@@ -5102,7 +5102,40 @@ function motorWallInboardShift(sign, ay, innerAbs) {
   return Math.min(best.thick + 5, Math.max(0, innerAbs - face));
 }
 
+/* Lubang as untuk dinamo non-bracket (N20, GA12): bila dinding vertikal berada di jalur poros (antara ujung badan dinamo dan sisi luar sasis),
+   dinding diberi lubang as setinggi poros (termasuk elevasi poros/pad). Hasil: Map "idDinding:segmen" → daftar lubang {kind:"as"}. */
+function getMotorShaftThroughHoles() {
+  const out = new Map();
+  try {
+    if (!geom || !geom.motorBoxes || !state.motor || isWallBracketMotor(state.motor) || !Array.isArray(verticalWalls) || !verticalWalls.length) return out;
+    const shaftD = Number(state.motor.shaftD) || 3, d = Math.max(5, shaftD + 3), h = Number(state.motor.shaftOffsetZ) || (state.motor.h || 10) / 2;
+    geom.motorBoxes.forEach(mb => {
+      const sign = mb.side === "L" ? -1 : 1, xo = sign < 0 ? mb.xMin : mb.xMax, xEdge = sign * (geom.hw + 2), lo = Math.min(xo - sign * 0.5, xEdge), hi = Math.max(xo - sign * 0.5, xEdge);
+      verticalWalls.forEach(w => {
+        if (w.visible === false || !Array.isArray(w.points)) return;
+        const thick = parseFloat(w.thickness) || state.wallThickness || 3;
+        for (let i = 0; i < w.points.length - 1; i++) {
+          const p0 = w.points[i], p1 = w.points[i + 1], len = Math.hypot(p1.x - p0.x, p1.y - p0.y);
+          if (len < 2) continue;
+          const ux = (p1.x - p0.x) / len, uy = (p1.y - p0.y) / len;
+          if (Math.abs(ux) > 0.5) continue;                              // dinding hampir sejajar poros → bukan penghalang
+          const shift = wallAlignShift(wallSegAlign(w, i), thick), c0 = { x: p0.x - uy * shift, y: p0.y + ux * shift };
+          const sa = (mb.ay - c0.y) / uy, xc = c0.x + ux * sa;
+          if (sa < 0 || sa > len || xc < lo || xc > hi) continue;
+          const key = `${w.id}:${i}`, list = out.get(key) || [];
+          list.push({ kind: "as", s: sa, h, d, side: mb.side }); out.set(key, list);
+        }
+      });
+    });
+  } catch (e) {}
+  return out;
+}
 function getMotorWallBracketHoles() {
+  const r = getMotorWallBracketHolesBase();
+  getMotorShaftThroughHoles().forEach((list, key) => { const cur = r.bySeg.get(key) || []; list.forEach(h => { if (!cur.some(c => c.kind === "as" && Math.abs(c.s - h.s) < 2 && Math.abs(c.h - h.h) < 2)) cur.push(h); }); r.bySeg.set(key, cur); });
+  return r;
+}
+function getMotorWallBracketHolesBase() {
   const bySeg = new Map(), missing = [], missingInner = [], plans = getMotorWallBracketPlan();
   if (!plans.length) return { bySeg, missing, missingInner };
   const innerX = geom.hw - geom.wellWidth;
@@ -5248,7 +5281,7 @@ function buildWall2DCuttingParts() {
   const cornerData = computeWallCornerJoints(verticalWalls, state.wallCornerJoint || "tslot_corner");
   let labelIdx = 0;
   wallBracketWarnings = [];
-  const motorBracket = isWallBracketMotor(state.motor) ? getMotorWallBracketHoles() : { bySeg: new Map(), missing: [] };
+  const motorBracket = getMotorWallBracketHoles();
 
   verticalWalls.forEach((w, wIdx) => {
     if (w.visible === false || !Array.isArray(w.points) || w.points.length < 2) return;
@@ -5825,6 +5858,25 @@ function runDesignAudit() {
     } catch (e) {}
     if (msgs.length && mi) { if (mi.status === "pass") mi.status = "warn"; mi.desc += " " + msgs.join(" "); mi.fixes.push(...fixes); }
   }
+
+  // 1c. Lubang as & baut dinamo pada dinding vertikal (semua jenis dinamo)
+  try {
+    const info = getMotorWallBracketHoles(); buildWall2DCuttingParts();
+    let nAs = 0, nBolt = 0, nWall = new Set(); info.bySeg.forEach((list, key) => { nWall.add(key.slice(0, key.lastIndexOf(":"))); list.forEach(h => { if (h.kind === "as") nAs++; else nBolt++; }); });
+    const msgs = [], fixes = []; let st = "pass";
+    const bracket = isWallBracketMotor(state.motor);
+    if (bracket && state.genMotorMounts) {
+      if (info.missing.length) { msgs.push(`Dinamo sisi ${[...new Set(info.missing)].join("/")}: tidak ada dinding vertikal bracket di tepi dalam coakan, sehingga lubang as dan baut belum dibuat.`); st = "fail"; }
+      if (info.missingInner && info.missingInner.length) { msgs.push(`TT Vertikal sisi ${[...new Set(info.missingInner)].join("/")}: dinding pasangan di muka dalam gearbox belum ada (lubang as dan baut sisi dalam belum dibuat).`); if (st !== "fail") st = "warn"; }
+    } else if (!bracket && !nAs && verticalWalls.length) {
+      msgs.push("Tidak ada dinding vertikal yang dilewati poros dinamo (tidak perlu lubang as).");
+    }
+    const dropped = wallBracketWarnings.filter(w => w.needH || /luar panel|bertabrakan|tepi bawah|ujung panel/.test(w.why));
+    const need = Math.max(0, ...dropped.map(w => w.needH || 0));
+    if (need > 0) { msgs.push(`Dinding terlalu rendah: ada lubang as/baut yang tidak bisa dibuat (butuh tinggi ≥ ${need} mm).`); st = "fail"; fixes.push({ label: `Tinggi dinding → ${need} mm`, fn: () => { const ids = new Set(wallBracketWarnings.filter(w => w.needH).map(w => w.wallId)); verticalWalls.forEach(w => { if (ids.has(w.id)) w.height = Math.max(parseFloat(w.height) || 0, need); }); onParamChange(); } }); }
+    [...new Set(dropped.filter(w => !w.needH).map(w => w.why))].slice(0, 3).forEach(t => { msgs.push(t.charAt(0).toUpperCase() + t.slice(1) + "."); if (st === "pass") st = "warn"; });
+    if (nAs + nBolt > 0 || msgs.length) add("wallholes", "Lubang As & Baut Dinamo pada Dinding", st, `${nAs} lubang as dan ${nBolt} lubang baut dinamo pada ${nWall.size} dinding.` + (msgs.length ? " " + msgs.join(" ") : ""), fixes);
+  } catch (e) {}
 
   // 2. Elektronik
   const oob = [], overlap = [], wellOver = [], lfBody = lfM ? getChassisPolygon(false) : null, lfUpper = (lfM && state.stackedChassis) ? getLfUpperDeckPolygon() : null;
