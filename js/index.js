@@ -54,6 +54,7 @@ wallGridStep = 5,
 wallSnapChassis = true,
 wallSnappedActive = false,
 wallSnapSegment = null;
+let redoStack = [], osnapOn = true, osnapHover = null, osnapFrozen = null, measureMode = false, measurePts = [], measureDown = null, objFlash = null, objSel = null, objPanelSig = "", objGroupsOpen = {}, cadHoverWorld = { x: 0, y: 0 }, cadHoverRaf = 0;
 let customPads = null, cpSel = -1, cpSpSel = -1, cpMode = "none", cpDraft = [], cpDrag = null;
 let chGridSnap = true, chSel = new Set(), chMulti = false, chBlank = false, customChassisPoly = null, chDrawActive = false, chSelPt = -1, chSnapNote = "";
 
@@ -156,13 +157,14 @@ function pushUndoSnapshot() {
   try {
     const snap = JSON.stringify(serializeDesign(currentProjectName));
     if (undoStack.length && undoStack[undoStack.length - 1] === snap) return;
-    undoStack.push(snap);
+    undoStack.push(snap); redoStack.length = 0;
     if (undoStack.length > MAX_UNDO) undoStack.shift();
   } catch (e) {}
 }
 
 function undoAction() {
   if (!undoStack.length) return showToast("Tidak ada riwayat perubahan untuk di-Undo.");
+  try { redoStack.push(JSON.stringify(serializeDesign(currentProjectName))); if (redoStack.length > MAX_UNDO) redoStack.shift(); } catch (e) {}
   try { loadDesignPayload(JSON.parse(undoStack.pop()), "↩️ Perubahan dibatalkan (Undo)", false); } catch (e) {}
 }
 
@@ -752,7 +754,7 @@ function loadDesignPayload(payload, toastMessage = null, recordUndo = true) {
     ? payload.customChassisPoly.map(p => ({x:Number(p.x),y:Number(p.y)})).filter(p => Number.isFinite(p.x) && Number.isFinite(p.y))
     : null;
   if (customChassisPoly && customChassisPoly.length < 3) customChassisPoly = null;
-  customPads = Array.isArray(payload.customPads) && payload.customPads.length ? payload.customPads.filter(c => c && chPolyValid(c.poly)).map(c => ({ poly: c.poly.map(q => ({ x: Number(q.x), y: Number(q.y) })), spacers: Array.isArray(c.spacers) ? c.spacers.map(q => ({ x: Number(q.x), y: Number(q.y) })) : null })) : null;
+  customPads = Array.isArray(payload.customPads) && payload.customPads.length ? payload.customPads.filter(c => c && chPolyValid(c.poly)).map(c => ({ poly: c.poly.map(q => ({ x: Number(q.x), y: Number(q.y) })), spacers: Array.isArray(c.spacers) ? c.spacers.map(q => ({ x: Number(q.x), y: Number(q.y) })) : null, name: c.name || "", locked: !!c.locked })) : null;
   if (customPads && !customPads.length) customPads = null;
   cpSel = customPads ? 0 : -1; cpSpSel = -1; cpPtSel = -1; cpMode = "none"; cpDraft = []; cpDrag = null;
   chDrawActive = false; chSelPt = -1; chSel = new Set();
@@ -2285,7 +2287,7 @@ function cpPolysOverlap(a, b) {
   return false;
 }
 function cpShift(dx, dy) { if (customPads) customPads.forEach(cp => { (cp.poly || []).forEach(q => { q.x = +(q.x + dx).toFixed(3); q.y = +(q.y + dy).toFixed(3); }); (cp.spacers || []).forEach(q => { q.x = +(q.x + dx).toFixed(3); q.y = +(q.y + dy).toFixed(3); }); }); }
-function cpClone() { return customPads ? customPads.map(cp => ({ poly: cp.poly.map(q => ({ x: q.x, y: q.y })), spacers: Array.isArray(cp.spacers) ? cp.spacers.map(q => ({ x: q.x, y: q.y })) : null })) : null; }
+function cpClone() { return customPads ? customPads.map(cp => ({ poly: cp.poly.map(q => ({ x: q.x, y: q.y })), spacers: Array.isArray(cp.spacers) ? cp.spacers.map(q => ({ x: q.x, y: q.y })) : null, name: cp.name || "", locked: !!cp.locked })) : null; }
 function cpGrid(v) { return chGridSnap ? chGridRound(v) : Math.round(v * 2) / 2; }
 function cpRefresh(recompute = true) {
   if (recompute) { readInputs(); computeGeometry(); }
@@ -2362,12 +2364,13 @@ function cpPtInput() {
 let cpPtSel = -1;
 function cpPointerDown(wPos) {
   if (!customPads || !state || !state.motor || !state.motor.onPad || wallDrawActive || chDrawActive || layers.cleanBlueprint) return false;
-  const tol = 12 / Math.max(0.3, view.zoom), gp = { x: cpGrid(wPos.x), y: cpGrid(wPos.y) };
+  const tol = 12 / Math.max(0.3, view.zoom), gp = { x: cpGrid(wPos.x), y: cpGrid(wPos.y) }, osp = osnap(wPos); if (osp) { gp.x = +osp.x.toFixed(2); gp.y = +osp.y.toFixed(2); }
   if (cpMode === "draw") {
     if (cpDraft.length >= 3 && Math.hypot(cpDraft[0].x - wPos.x, cpDraft[0].y - wPos.y) < tol) { cpFinishDraw(); return true; }
     cpDraft.push(gp); cpRefresh(false); renderCAD(); return true;
   }
-  const cp = customPads[cpSel], pads = getMezzPads();
+  const cp = customPads[cpSel], pads = getMezzPads(), lockedPad = !!(cp && cp.locked);
+  if (cp && lockedPad && cpMode !== "none") { showToast("🔒 Pad terkunci."); return true; }
   if (cp && cpMode === "addsp") {
     if (!lfPtInPoly(wPos, cp.poly)) { showToast("Spacer harus di dalam pad."); return true; }
     pushUndoSnapshot(); if (!Array.isArray(cp.spacers)) cp.spacers = pads[cpSel].spacers.map(s => ({ x: s.x, y: s.y }));
@@ -2380,7 +2383,7 @@ function cpPointerDown(wPos) {
     return true;
   }
   // spacer terpilih/manapun di pad terpilih
-  if (cp) {
+  if (cp && !lockedPad) {
     const sps = pads[cpSel] ? pads[cpSel].spacers : [];
     for (let i = 0; i < sps.length; i++) if (Math.hypot(sps[i].x - wPos.x, sps[i].y - wPos.y) < tol) {
       pushUndoSnapshot(); if (!Array.isArray(cp.spacers)) cp.spacers = sps.map(s => ({ x: s.x, y: s.y }));
@@ -2393,14 +2396,17 @@ function cpPointerDown(wPos) {
   // pilih pad lain / geser seluruh pad
   const hit = customPads.findIndex(c => lfPtInPoly(wPos, c.poly));
   if (hit < 0) return false;
-  cpSel = hit; cpPtSel = -1; cpSpSel = -1; pushUndoSnapshot();
+  cpSel = hit; cpPtSel = -1; cpSpSel = -1;
+  if (customPads[hit].locked) { cpRefresh(false); renderCAD(); return true; }
+  pushUndoSnapshot();
   cpDrag = { kind: "pad", start: { x: wPos.x, y: wPos.y }, base: customPads[hit].poly.map(q => ({ x: q.x, y: q.y })), sbase: Array.isArray(customPads[hit].spacers) ? customPads[hit].spacers.map(q => ({ x: q.x, y: q.y })) : null, moved: false };
   cpRefresh(false); renderCAD(); return true;
 }
 function cpPtFields() { const q = customPads && customPads[cpSel] && customPads[cpSel].poly[cpPtSel]; if ($("padPtX")) $("padPtX").value = q ? q.x : ""; if ($("padPtY")) $("padPtY").value = q ? q.y : ""; }
 function cpPointerMove(wPos, free) {
   if (!cpDrag || !customPads || !customPads[cpSel]) return; const cp = customPads[cpSel];
-  const gx = free ? wPos.x : cpGrid(wPos.x), gy = free ? wPos.y : cpGrid(wPos.y);
+  let gx = free ? wPos.x : cpGrid(wPos.x), gy = free ? wPos.y : cpGrid(wPos.y);
+  if (!free) { const o = osnap(wPos); if (o) { gx = o.x; gy = o.y; } }
   if (cpDrag.kind === "pt") { cp.poly[cpDrag.i] = { x: +gx.toFixed(3), y: +gy.toFixed(3) }; cpPtFields(); }
   else if (cpDrag.kind === "sp") { cp.spacers[cpDrag.i] = { x: +gx.toFixed(2), y: +gy.toFixed(2) }; }
   else { const dx = Math.round(wPos.x - cpDrag.start.x), dy = Math.round(wPos.y - cpDrag.start.y); cp.poly = cpDrag.base.map(q => ({ x: +(q.x + dx).toFixed(3), y: +(q.y + dy).toFixed(3) })); if (cpDrag.sbase) cp.spacers = cpDrag.sbase.map(q => ({ x: +(q.x + dx).toFixed(2), y: +(q.y + dy).toFixed(2) })); }
@@ -2426,6 +2432,283 @@ function drawCustomPadOverlay() {
   }
   ctx.restore();
 }
+
+/* ============================================================================
+   CAD UX: Redo, dock alat, shortcut keyboard, alat ukur, snap objek, input angka langsung, browser objek
+   ============================================================================ */
+const OSNAP_W = { end: 0, int: 6, origin: 6, mid: 12, cen: 18 };
+const OSNAP_LBL = { end: "Endpoint", mid: "Midpoint", cen: "Center", int: "Intersection", origin: "Origin" };
+let osnapCache = { ver: -1, sig: "", list: [] };
+function osnapSig() { return (verticalWalls || []).map(w => w.id + ":" + (w.points || []).map(p => p.x + "," + p.y).join(";")).join("|") + "#" + (customChassisPoly ? customChassisPoly.length : 0) + "#" + (customPads ? JSON.stringify(customPads.map(c => c.poly)) : ""); }
+function osnapCandidates() {
+  const sig = osnapSig();
+  if (osnapCache.ver === geomVersion && osnapCache.sig === sig) return osnapCache.list;
+  const c = [], edges = [], add = (x, y, t) => { if (Number.isFinite(x) && Number.isFinite(y)) c.push({ x: +x, y: +y, t }); };
+  add(0, 0, "origin");
+  const addPoly = (P, closed, midMin) => P.forEach((q, i) => {
+    add(q.x, q.y, "end");
+    const n = P[(i + 1) % P.length]; if (!closed && i === P.length - 1) return;
+    edges.push([q, n]); if (Math.hypot(q.x - n.x, q.y - n.y) > midMin) add((q.x + n.x) / 2, (q.y + n.y) / 2, "mid");
+  });
+  try { const ch = getChassisPolygon(false); if (ch && ch.length) addPoly(ch, true, 6); } catch (e) {}
+  (verticalWalls || []).forEach(w => { if (w.visible !== false && (w.points || []).length >= 2) addPoly(w.points, false, 0.5); });
+  try { if (state.motor && state.motor.onPad) getMezzPadsBase().forEach(pd => addPoly(pd.poly, true, 3)); } catch (e) {}
+  try {
+    (geom.motorBoxes || []).forEach(m => { add((m.xMin + m.xMax) / 2, (m.yMin + m.yMax) / 2, "cen"); [[m.xMin, m.yMin], [m.xMax, m.yMin], [m.xMax, m.yMax], [m.xMin, m.yMax]].forEach(q => add(q[0], q[1], "end")); });
+    (geom.elecBoxes || []).forEach(m => { add(m.cx, m.cy, "cen"); [[m.xMin, m.yMin], [m.xMax, m.yMin], [m.xMax, m.yMax], [m.xMin, m.yMax]].forEach(q => add(q[0], q[1], "end")); });
+    (geom.axlesY || []).forEach((ay, i) => { const wx = (geom.wheelCenterXByAxle && geom.wheelCenterXByAxle[i]) || geom.wheelCenterX; if (wx) { add(wx, ay, "cen"); add(-wx, ay, "cen"); } });
+  } catch (e) {}
+  if (edges.length < 400) for (let i = 0; i < edges.length; i++) for (let j = i + 1; j < edges.length; j++) {
+    const [a, b] = edges[i], [p, q] = edges[j], d = (b.x - a.x) * (q.y - p.y) - (b.y - a.y) * (q.x - p.x); if (Math.abs(d) < 1e-9) continue;
+    const t = ((p.x - a.x) * (q.y - p.y) - (p.y - a.y) * (q.x - p.x)) / d, u = ((p.x - a.x) * (b.y - a.y) - (p.y - a.y) * (b.x - a.x)) / d;
+    if (t > 0.001 && t < 0.999 && u > 0.001 && u < 0.999) add(a.x + t * (b.x - a.x), a.y + t * (b.y - a.y), "int");
+  }
+  osnapCache = { ver: geomVersion, sig, list: c }; return c;
+}
+function osnap(pt, tolPx = 10) {
+  if (!osnapOn || !pt) return null;
+  const z = Math.max(0.2, view.zoom), tol = tolPx / z; let best = null, bs = 1e9;
+  const list = osnapFrozen || osnapCandidates(), extra = [];
+  (wallDraftPoints || []).forEach(q => extra.push({ x: q.x, y: q.y, t: "end" })); (cpDraft || []).forEach(q => extra.push({ x: q.x, y: q.y, t: "end" }));
+  list.concat(extra).forEach(q => { const d = Math.hypot(q.x - pt.x, q.y - pt.y); if (d > tol) return; const sc = d * z + (OSNAP_W[q.t] || 0); if (sc < bs) { bs = sc; best = q; } });
+  return best;
+}
+function cadModeActive() { return !!(wallDrawActive || chDrawActive || cpMode === "draw" || measureMode); }
+
+/* ---- Redo ---- */
+function redoAction() {
+  if (!redoStack.length) return showToast("Tidak ada langkah untuk di-Redo.");
+  try {
+    undoStack.push(JSON.stringify(serializeDesign(currentProjectName))); if (undoStack.length > MAX_UNDO) undoStack.shift();
+    loadDesignPayload(JSON.parse(redoStack.pop()), "↪️ Perubahan diulang (Redo)", false);
+  } catch (e) {}
+}
+
+/* ---- Alat ukur ---- */
+function measureStart() { measureMode = true; measurePts = []; if (wallDrawActive) cancelWallDraw(); if (cpMode === "draw") cpCancelDraw(); showToast("📏 Ukur: ketuk titik A lalu titik B. Snap objek aktif. Esc untuk keluar."); cadUxUpdate(); renderCAD(); }
+function measureStop() { measureMode = false; measurePts = []; cadUxUpdate(); renderCAD(); }
+function measureAddPoint(p) {
+  if (measurePts.length >= 2) measurePts = [];
+  measurePts.push({ x: +p.x.toFixed(2), y: +p.y.toFixed(2) });
+  if (measurePts.length === 2) { const m = measureInfo(); showToast(`📏 ${m.d.toFixed(2)} mm  (ΔX ${m.dx.toFixed(2)}, ΔY ${m.dy.toFixed(2)}, ∠ ${m.a.toFixed(1)}°)`); }
+  renderCAD();
+}
+function measureInfo() { const a = measurePts[0], b = measurePts[1]; if (!a || !b) return null; const dx = b.x - a.x, dy = b.y - a.y; return { dx, dy, d: Math.hypot(dx, dy), a: ((Math.atan2(dy, dx) * 180 / Math.PI) + 360) % 360 }; }
+
+/* ---- Dock alat ---- */
+function cadTool(t) {
+  if (t !== "measure" && measureMode) measureStop();
+  if (t === "select") { if (wallDrawActive) cancelWallDraw(); if (cpMode === "draw") cpCancelDraw(); measureStop(); showToast("↖ Mode pilih."); }
+  else if (t === "chassis") { measureStop(); startChassisDraw(); }
+  else if (t === "wall") { measureStop(); if (chDrawActive) cancelWallDraw(); if (!wallDrawActive) startWallDraw(); }
+  else if (t === "pad") {
+    if (!(state.motor && state.motor.onPad)) return showToast("Pad hanya untuk dinamo N20/GA12 yang dinaikkan (atur Ground Clearance).");
+    if (!customPads) cpToCustom(); cpStartDraw();
+  }
+  else if (t === "measure") { if (measureMode) measureStop(); else measureStart(); }
+  else if (t === "snap") { osnapOn = !osnapOn; showToast(osnapOn ? "🧲 Snap objek AKTIF (endpoint, midpoint, center, intersection)." : "🧲 Snap objek mati."); }
+  else if (t === "objects") { const p = $("objPanel"); if (p) { p.classList.toggle("visible"); objPanelSig = ""; } }
+  else if (t === "fit") fitView();
+  else if (t === "help") { const h = $("cadHelp"); if (h) h.classList.toggle("visible"); }
+  cadUxUpdate(); renderCAD();
+}
+let cadUxTimer = 0;
+function cadUxSchedule() { if (cadUxTimer) return; cadUxTimer = requestAnimationFrame(() => { cadUxTimer = 0; cadUxUpdate(); }); }
+function cadUxUpdate() {
+  const on = (id, f) => { const b = $(id); if (b) b.classList.toggle("active", !!f); };
+  on("dkCh", chDrawActive); on("dkWall", wallDrawActive && !chDrawActive); on("dkPad", cpMode === "draw"); on("dkMeas", measureMode); on("dkSnap", osnapOn);
+  on("dkSel", !cadModeActive()); const op = $("objPanel"); on("dkObj", op && op.classList.contains("visible"));
+  const bar = $("cadCmdBar"), tg = cadCmdTarget();
+  if (bar) {
+    bar.style.display = tg ? "flex" : "none";
+    if (tg) {
+      const cur = tg.kind === "wall" ? wallCursor : cadHoverWorld, last = tg.last; let txt = tg.kind === "measure" ? "Ukur" : (tg.kind === "pad" ? "Pad" : (chDrawActive ? "Sasis" : "Dinding"));
+      if (last && cur) { const dx = cur.x - last.x, dy = cur.y - last.y; txt += `  Δ${Math.hypot(dx, dy).toFixed(1)} mm ∠${(((Math.atan2(dy, dx) * 180 / Math.PI) + 360) % 360).toFixed(1)}°`; }
+      if ($("cadCmdHint")) $("cadCmdHint").textContent = txt;
+    }
+  }
+  if (op && op.classList.contains("visible")) renderObjPanel();
+}
+function cadCmdTarget() {
+  if (wallDrawActive) return { kind: "wall", last: wallDraftPoints[wallDraftPoints.length - 1] || null };
+  if (cpMode === "draw") return { kind: "pad", last: cpDraft[cpDraft.length - 1] || null };
+  if (measureMode) return { kind: "measure", last: measurePts.length === 1 ? measurePts[0] : null };
+  return null;
+}
+
+/* ---- Input angka langsung: x,y | @dx,dy | panjang<sudut | panjang (arah kursor) ---- */
+function cadParsePoint(txt, last, cur) {
+  const t = String(txt).trim().replace(/\s+/g, " "), n = "(-?\\d*\\.?\\d+)";
+  let m;
+  if ((m = t.match(new RegExp("^@?\\s*" + n + "\\s*<\\s*" + n + "$")))) { const L = parseFloat(m[1]), A = parseFloat(m[2]) * Math.PI / 180, o = last || { x: 0, y: 0 }; return { x: o.x + L * Math.cos(A), y: o.y + L * Math.sin(A) }; }
+  if ((m = t.match(new RegExp("^@\\s*" + n + "\\s*[, ]\\s*" + n + "$")))) { const o = last || { x: 0, y: 0 }; return { x: o.x + parseFloat(m[1]), y: o.y + parseFloat(m[2]) }; }
+  if ((m = t.match(new RegExp("^" + n + "\\s*[, ]\\s*" + n + "$")))) return { x: parseFloat(m[1]), y: parseFloat(m[2]) };
+  if ((m = t.match(new RegExp("^" + n + "$"))) && last && cur) { const L = parseFloat(m[1]), dx = cur.x - last.x, dy = cur.y - last.y, l = Math.hypot(dx, dy) || 1; return { x: last.x + dx / l * L, y: last.y + dy / l * L }; }
+  return null;
+}
+function cadCmdSubmit() {
+  const inp = $("cadCmdInput"), tg = cadCmdTarget(); if (!inp || !tg) return; const txt = inp.value.trim(); inp.value = "";
+  if (!txt) { if (tg.kind === "wall") { if (chDrawActive) chFinishDraw(); else finishWallDraw(); } else if (tg.kind === "pad") cpFinishDraw(); return; }
+  if (/^(u|undo)$/i.test(txt)) { if (tg.kind === "wall") { if (chDrawActive) chUndoPoint(); else undoWallPoint(); } else if (tg.kind === "pad") cpUndoPt(); return; }
+  const cur = tg.kind === "wall" ? wallCursor : cadHoverWorld, p = cadParsePoint(txt, tg.last, cur);
+  if (!p) return showToast("Format: x,y  •  @dx,dy  •  panjang<sudut  •  panjang (arah kursor)  •  Enter kosong = selesai  •  u = undo titik");
+  if (tg.kind === "wall") { wallCursor = { x: +p.x.toFixed(2), y: +p.y.toFixed(2) }; confirmWallPoint(); }
+  else if (tg.kind === "pad") { cpDraft.push({ x: +p.x.toFixed(2), y: +p.y.toFixed(2) }); cpRefresh(false); renderCAD(); }
+  else measureAddPoint(p);
+  cadUxUpdate();
+}
+
+/* ---- Overlay: marker snap, ukur, sorotan objek ---- */
+function drawCadUxOverlay() {
+  if (!ctx) return; const z = Math.max(0.2, view.zoom);
+  ctx.save(); ctx.setLineDash([]);
+  if (objFlash && Date.now() < objFlash.until) {
+    ctx.strokeStyle = "#fbbf24"; ctx.lineWidth = 3 / z; ctx.shadowColor = "#fbbf24"; ctx.shadowBlur = 8; ctx.fillStyle = "rgba(251,191,36,0.12)";
+    ctx.beginPath(); objFlash.pts.forEach((q, i) => i ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y)); if (objFlash.closed) { ctx.closePath(); ctx.fill(); } ctx.stroke(); ctx.shadowBlur = 0;
+    setTimeout(renderCAD, Math.max(30, objFlash.until - Date.now() + 20));
+  }
+  if (measureMode || measurePts.length) {
+    const a = measurePts[0], b = measurePts[1] || (measurePts.length === 1 && osnapHover ? osnapHover : (measurePts.length === 1 ? cadHoverWorld : null));
+    ctx.strokeStyle = "#fbbf24"; ctx.fillStyle = "#fbbf24"; ctx.lineWidth = 1.6 / z;
+    [a, measurePts[1]].forEach(q => { if (q) { ctx.beginPath(); ctx.arc(q.x, q.y, 3.5 / z, 0, Math.PI * 2); ctx.fill(); } });
+    if (a && b) {
+      ctx.setLineDash([5 / z, 3 / z]); ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke(); ctx.setLineDash([]);
+      const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy), ang = ((Math.atan2(dy, dx) * 180 / Math.PI) + 360) % 360;
+      ctx.strokeStyle = "rgba(251,191,36,0.45)"; ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+      drawLabel(`${d.toFixed(2)} mm  ∠${ang.toFixed(1)}°`, (a.x + b.x) / 2, (a.y + b.y) / 2 + 4 / z, "#fde68a", Math.max(2.6, 11 / z));
+      drawLabel(`ΔX ${dx.toFixed(2)}  ΔY ${dy.toFixed(2)}`, (a.x + b.x) / 2, (a.y + b.y) / 2 - 4 / z, "#fcd34d", Math.max(2.2, 9 / z));
+    }
+  }
+  if (osnapHover && cadModeActive()) {
+    const q = osnapHover, s = 6 / z; ctx.strokeStyle = "#22d3ee"; ctx.lineWidth = 1.8 / z;
+    ctx.beginPath();
+    if (q.t === "end") ctx.rect(q.x - s, q.y - s, 2 * s, 2 * s);
+    else if (q.t === "mid") { ctx.moveTo(q.x - s, q.y - s); ctx.lineTo(q.x + s, q.y - s); ctx.lineTo(q.x, q.y + s); ctx.closePath(); }
+    else if (q.t === "cen") { ctx.arc(q.x, q.y, s, 0, Math.PI * 2); ctx.moveTo(q.x - s, q.y); ctx.lineTo(q.x + s, q.y); ctx.moveTo(q.x, q.y - s); ctx.lineTo(q.x, q.y + s); }
+    else if (q.t === "int") { ctx.moveTo(q.x - s, q.y - s); ctx.lineTo(q.x + s, q.y + s); ctx.moveTo(q.x - s, q.y + s); ctx.lineTo(q.x + s, q.y - s); }
+    else { ctx.moveTo(q.x - s, q.y); ctx.lineTo(q.x + s, q.y); ctx.moveTo(q.x, q.y - s); ctx.lineTo(q.x, q.y + s); ctx.arc(q.x, q.y, s * 0.6, 0, Math.PI * 2); }
+    ctx.stroke();
+    drawLabel(OSNAP_LBL[q.t] || "", q.x + 8 / z, q.y + 8 / z, "#67e8f9", Math.max(2.2, 9 / z));
+  }
+  ctx.restore();
+  cadUxSchedule();
+}
+function objFlashSet(pts, closed) { objFlash = { pts, closed: !!closed, until: Date.now() + 1600 }; renderCAD(); }
+
+/* ---- Browser objek + properti kontekstual ---- */
+function objToggleGroup(g) { objGroupsOpen[g] = !(objGroupsOpen[g] !== false); objPanelSig = ""; renderObjPanel(); }
+function objSelect(type, id) {
+  objSel = { type, id };
+  try {
+    if (type === "wall") { selectedWallId = id; const w = verticalWalls.find(x => x.id === id); if (w) objFlashSet(w.points.map(p => ({ x: p.x, y: p.y })), false); syncWallControlsFromSelected && syncWallControlsFromSelected(); }
+    else if (type === "pad") { const pd = getMezzPads()[id]; if (pd) { if (customPads) { cpSel = id; cpPtSel = -1; cpSpSel = -1; cpRefresh(false); } objFlashSet(pd.poly, true); } }
+    else if (type === "chassis") objFlashSet(getChassisPolygon(false), true);
+    else if (type === "motor") { const m = geom.motorBoxes[id]; if (m) objFlashSet([{ x: m.xMin, y: m.yMin }, { x: m.xMax, y: m.yMin }, { x: m.xMax, y: m.yMax }, { x: m.xMin, y: m.yMax }], true); }
+    else if (type === "comp") { const m = geom.elecBoxes.find(e => e.key === id); if (m) { objFlashSet([{ x: m.xMin, y: m.yMin }, { x: m.xMax, y: m.yMin }, { x: m.xMax, y: m.yMax }, { x: m.xMin, y: m.yMax }], true); } }
+  } catch (e) {}
+  objPanelSig = ""; renderObjPanel(); renderCAD();
+}
+function objGlow(el) { if (!el) return; try { el.scrollIntoView({ block: "center", behavior: "smooth" }); } catch (e) {} el.classList.add("obj-glow"); setTimeout(() => el.classList.remove("obj-glow"), 1800); }
+function objEdit(type, id) {
+  if (type === "wall") return openWallEditPopup(id);
+  if (type === "comp") { try { selectComp(id, true); } catch (e) {} return; }
+  if (type === "motor") { switchMainTab("penggerak"); return objGlow($("motorPreset")); }
+  if (type === "chassis") { switchMainTab("sasis"); return objGlow($("chassisShape")); }
+  if (type === "pad") {
+    switchMainTab("sasis"); const b = $("padFreeBox");
+    if (!b || b.style.display === "none") return showToast("Panel pad tersedia untuk dinamo N20/GA12 yang dinaikkan.");
+    if (customPads && id != null) { cpSel = id; cpRefresh(false); }
+    objGlow(b);
+  }
+}
+function objRename(type, id) {
+  if (type === "wall") { const w = verticalWalls.find(x => x.id === id); if (!w) return; const n = window.prompt("Nama dinding:", w.name || ""); if (n && n.trim()) { pushUndoSnapshot(); w.name = n.trim().slice(0, 40); refreshWallSelect(); autoSaveLastState(); } }
+  else if (type === "pad" && customPads && customPads[id]) { const n = window.prompt("Nama pad:", customPads[id].name || ""); if (n != null) { pushUndoSnapshot(); customPads[id].name = n.trim().slice(0, 30); autoSaveLastState(); } }
+  objPanelSig = ""; renderObjPanel();
+}
+function objToggle(kind, type, id) {
+  if (type === "wall") {
+    const w = verticalWalls.find(x => x.id === id); if (!w) return; pushUndoSnapshot();
+    if (kind === "vis") { w.visible = w.visible === false; computeGeometry(); } else w.locked = !w.locked;
+    refreshWallSelect(); updateWallStatus(); autoSaveLastState();
+  } else if (type === "pad" && customPads && customPads[id] && kind === "lock") { pushUndoSnapshot(); customPads[id].locked = !customPads[id].locked; autoSaveLastState(); }
+  objPanelSig = ""; renderObjPanel(); renderCAD();
+}
+function objDelete(type, id) {
+  if (type === "wall") { const w = verticalWalls.find(x => x.id === id); if (!w || w.locked) return showToast("🔒 Dinding terkunci."); selectedWallId = id; deleteSelectedWall(); }
+  else if (type === "pad" && customPads && customPads[id]) { if (customPads[id].locked) return showToast("🔒 Pad terkunci."); cpSel = id; cpDelPad(); }
+  objPanelSig = ""; renderObjPanel();
+}
+function renderObjPanel() {
+  const box = $("objBody"); if (!box || !state || !geom) return;
+  const esc = t => String(t).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  let pads = []; try { pads = (state.motor && state.motor.onPad) ? getMezzPads() : []; } catch (e) {}
+  const sig = JSON.stringify([state.shape, state.W, state.L, (verticalWalls || []).map(w => [w.id, w.name, w.visible, w.locked, w.height, (w.points || []).length]), pads.map((p, i) => [p.label, p.motors && p.motors.length, customPads && customPads[i] ? [customPads[i].name, customPads[i].locked] : 0]), (geom.motorBoxes || []).length, (geom.elecBoxes || []).map(e => e.key), objSel, cpSel, selectedWallId, objGroupsOpen]);
+  if (sig === objPanelSig) return; if (box.contains(document.activeElement) && document.activeElement.tagName === "INPUT") return; objPanelSig = sig;
+  const grp = (g, title, n, inner) => { const o = objGroupsOpen[g] !== false; return `<div class="ob-grp"><button type="button" class="ob-ghead" onclick="objToggleGroup('${g}')"><span class="ob-car ${o ? "open" : ""}">▸</span>${title}<em>${n}</em></button>${o ? `<div class="ob-list">${inner}</div>` : ""}</div>`; };
+  const isSel = (t, i) => objSel && objSel.type === t && String(objSel.id) === String(i) ? " sel" : "";
+  const act = (type, id, o) => `<span class="ob-acts">${o.vis ? `<button type="button" title="Tampil/sembunyi" onclick="event.stopPropagation();objToggle('vis','${type}','${id}')">${o.visible === false ? "🙈" : "👁"}</button>` : ""}${o.lock ? `<button type="button" title="Kunci" onclick="event.stopPropagation();objToggle('lock','${type}','${id}')">${o.locked ? "🔒" : "🔓"}</button>` : ""}${o.ren ? `<button type="button" title="Ganti nama" onclick="event.stopPropagation();objRename('${type}','${id}')">✎</button>` : ""}<button type="button" title="Edit" onclick="event.stopPropagation();objEdit('${type}','${id}')">⚙</button>${o.del ? `<button type="button" title="Hapus" onclick="event.stopPropagation();objDelete('${type}','${id}')">🗑</button>` : ""}</span>`;
+  let html = "";
+  const shapeLbl = $("chassisShape") ? ($("chassisShape").selectedOptions[0] || {}).textContent : state.shape;
+  html += grp("chassis", "📐 Sasis", 1, `<div class="ob-row${isSel("chassis", 0)}" onclick="objSelect('chassis',0)"><span class="ob-name">${esc(shapeLbl || "Sasis")} ${state.W}×${state.L} mm</span>${act("chassis", 0, {})}</div>`);
+  if (pads.length) html += grp("pad", "🟪 Pad Mezanine", pads.length, pads.map((p, i) => { const cp = customPads && customPads[i]; return `<div class="ob-row${isSel("pad", i)}" onclick="objSelect('pad',${i})"><span class="ob-name">${esc((cp && cp.name) || p.label)} <small>${p.motors ? p.motors.length : 0} dinamo${cp ? "" : " • otomatis"}</small></span>${act("pad", i, cp ? { lock: 1, ren: 1, del: 1, locked: cp.locked } : {})}</div>`; }).join(""));
+  html += grp("wall", "🧱 Dinding Vertikal", (verticalWalls || []).length, (verticalWalls || []).length ? verticalWalls.map(w => `<div class="ob-row${isSel("wall", w.id)}${w.visible === false ? " dim" : ""}" onclick="objSelect('wall','${w.id}')"><span class="ob-name">${esc(w.name || w.id)} <small>${w.height} mm • ${(w.points || []).length} titik</small></span>${act("wall", w.id, { vis: 1, lock: 1, ren: 1, del: 1, visible: w.visible, locked: w.locked })}</div>`).join("") : '<div class="ob-empty">Belum ada dinding.</div>');
+  html += grp("motor", "⚙️ Dinamo", (geom.motorBoxes || []).length, (geom.motorBoxes || []).map((m, i) => `<div class="ob-row${isSel("motor", i)}" onclick="objSelect('motor',${i})"><span class="ob-name">${esc(m.id || "M" + i)} <small>${m.side || ""} • Y ${Number(m.ay).toFixed(0)}</small></span>${act("motor", i, {})}</div>`).join(""));
+  html += grp("comp", "🔋 Komponen", (geom.elecBoxes || []).length, (geom.elecBoxes || []).map(e => `<div class="ob-row${isSel("comp", e.key)}" onclick="objSelect('comp','${e.key}')"><span class="ob-name">${esc(e.label)} <small>${e.deckLevel === "upper" ? "Deck 2" : "Deck 1"}</small></span>${act("comp", e.key, {})}</div>`).join(""));
+  // properti kontekstual
+  let prop = '<div class="ob-empty">Pilih objek di daftar atau di kanvas untuk melihat propertinya.</div>';
+  try {
+    if (objSel) {
+      if (objSel.type === "wall") { const w = verticalWalls.find(x => x.id === objSel.id); if (w) prop = `<b>${esc(w.name)}</b><br>Tinggi ${w.height} mm • tebal ${w.thickness || state.wallThickness} mm • ${(w.points || []).length} titik • sambungan ${w.jointType || "tslot"}${w.padSupport ? " • penyangga pad (tinggi otomatis)" : ""}${w.locked ? " • 🔒 terkunci" : ""}<br><button type="button" onclick="objEdit('wall','${w.id}')">Edit titik &amp; parameter</button>`; }
+      else if (objSel.type === "pad") { const p = pads[objSel.id]; if (p) prop = `<b>${esc(p.label)}</b> ${customPads ? "(bebas)" : "(otomatis)"}<br>${p.motors ? p.motors.length : 0} dinamo • tebal ${p.thick} mm • ${p.spacers.length ? p.spacers.length + " spacer" : "ditopang dinding"} • tinggi penyangga ${p.spacerLen.toFixed(1)} mm<br><button type="button" onclick="objEdit('pad',${objSel.id})">Edit pad</button>`; }
+      else if (objSel.type === "chassis") prop = `<b>Sasis</b> ${esc(shapeLbl || "")}<br>${state.W} × ${state.L} × ${state.thickness} mm • radius ${state.cornerRadius || 0}<br><button type="button" onclick="objEdit('chassis',0)">Edit bentuk &amp; ukuran</button>`;
+      else if (objSel.type === "motor") { const m = geom.motorBoxes[objSel.id]; if (m) prop = `<b>${esc(m.id || "")}</b> ${esc(state.motor.short || state.motor.name || "")}<br>Sisi ${m.side} • as Y ${Number(m.ay).toFixed(1)} mm<br><button type="button" onclick="objEdit('motor',0)">Edit dinamo</button>`; }
+      else if (objSel.type === "comp") { const e = geom.elecBoxes.find(x => x.key === objSel.id); if (e) prop = `<b>${esc(e.label)}</b><br>Posisi (${e.cx.toFixed(1)}, ${e.cy.toFixed(1)}) • ${e.w.toFixed(0)}×${e.l.toFixed(0)} mm • ${e.deckLevel === "upper" ? "Deck 2" : "Deck 1"}`; }
+    }
+  } catch (e) {}
+  box.innerHTML = html + `<div class="ob-prop"><div class="ob-ptitle">Properti</div>${prop}</div>`;
+}
+
+/* ---- Keyboard + pointer hook ---- */
+document.addEventListener("keydown", e => {
+  const t = e.target, tag = t && t.tagName, typing = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || (t && t.isContentEditable);
+  if (t && t.id === "cadCmdInput") { if (e.key === "Enter") { e.preventDefault(); cadCmdSubmit(); } else if (e.key === "Escape") { t.value = ""; t.blur(); cadTool("select"); } return; }
+  const mod = e.ctrlKey || e.metaKey;
+  if (mod && !typing && e.key.toLowerCase() === "z") { e.preventDefault(); if (e.shiftKey) redoAction(); else undoAction(); return; }
+  if (mod && !typing && e.key.toLowerCase() === "y") { e.preventDefault(); redoAction(); return; }
+  if (typing || mod || e.altKey) return;
+  const k = e.key;
+  if (cadCmdTarget() && /^[0-9@.\-<]$/.test(k)) { const i = $("cadCmdInput"); if (i) { i.focus(); return; } }
+  if (k === "Escape") { if ($("cadHelp") && $("cadHelp").classList.contains("visible")) { $("cadHelp").classList.remove("visible"); return; } cadTool("select"); return; }
+  if (k === "Enter") { if (chDrawActive) chFinishDraw(); else if (wallDrawActive) finishWallDraw(); else if (cpMode === "draw") cpFinishDraw(); return; }
+  if (k === "Delete" || k === "Backspace") {
+    e.preventDefault();
+    if (chDrawActive) chUndoPoint(); else if (wallDrawActive) undoWallPoint(); else if (cpMode === "draw") cpUndoPt();
+    else if (customPads && cpSel >= 0 && cpSpSel >= 0) cpDelSpacer(); else if (customPads && cpSel >= 0 && cpPtSel >= 0) cpDelVertex();
+    else if (state.shape === "custom" && chSel.size) chDeleteSelected();
+    return;
+  }
+  const lk = k.toLowerCase(), map = { v: "select", c: "chassis", w: "wall", p: "pad", m: "measure", s: "snap", o: "objects", f: "fit" };
+  if (map[lk]) { e.preventDefault(); cadTool(map[lk]); return; }
+  if (k === "?" || k === "/") { cadTool("help"); return; }
+  if (lk === "g" && typeof chToggleGrid === "function") { chToggleGrid(); return; }
+});
+canvas.addEventListener("pointermove", e => {
+  const r = canvas.getBoundingClientRect(), w = screenToWorld(e.clientX - r.left, e.clientY - r.top); cadHoverWorld = { x: w.x, y: w.y };
+  if (!osnapOn || !cadModeActive()) { if (osnapHover) { osnapHover = null; renderCAD(); } return; }
+  const h = osnap(w), ch = (h && h.x + "," + h.y + h.t) !== (osnapHover && osnapHover.x + "," + osnapHover.y + osnapHover.t);
+  osnapHover = h; if (h && $("cursorBadge")) $("cursorBadge").innerHTML += ` • <b>${OSNAP_LBL[h.t]}</b>`;
+  if (ch || measureMode) { if (!cadHoverRaf) cadHoverRaf = requestAnimationFrame(() => { cadHoverRaf = 0; renderCAD(); }); }
+});
+canvas.addEventListener("pointerdown", () => { if (view.mode === "drag_cp" || view.mode === "drag_chpt") osnapFrozen = osnapCandidates().slice(); });
+canvas.addEventListener("pointerup", e => {
+  osnapFrozen = null;
+  if (measureMode && measureDown) {
+    const r = canvas.getBoundingClientRect(), sx = e.clientX - r.left, sy = e.clientY - r.top;
+    if (Math.hypot(sx - measureDown.x, sy - measureDown.y) < 6) { const w = screenToWorld(sx, sy), o = osnap(w); measureAddPoint(o ? { x: o.x, y: o.y } : { x: Math.round(w.x * 10) / 10, y: Math.round(w.y * 10) / 10 }); }
+    measureDown = null;
+  }
+});
 
 function getStackedUpperDeckData() {
   if (!state.stackedChassis) return null;
@@ -2627,7 +2910,7 @@ function renderCAD() {
   ctx.translate(w / 2 + view.panX, h / 2 + view.panY);
   ctx.scale(view.zoom, -view.zoom);
 
-  if (chBlank) { drawBlankAxes(isBp, w, h); drawCustomChassisOverlay(); ctx.restore(); return; }
+  if (chBlank) { drawBlankAxes(isBp, w, h); drawCustomChassisOverlay(); drawCadUxOverlay(); ctx.restore(); return; }
 
   drawChassisPlate(isBp);
   drawVerticalWalls2D();
@@ -2876,6 +3159,7 @@ function drawVerticalWalls2D() {
 
   drawCustomChassisOverlay();
   drawCustomPadOverlay();
+  drawCadUxOverlay();
 
   if (wallDrawActive && !chDrawActive) {
     const wallHex = $("wallColor")?.value || "#10b981";
@@ -3409,6 +3693,7 @@ function setWallAlignment(alignMode, recordUndo = true) {
 function openWallEditPopup(wallId) {
   const w = verticalWalls.find(item => item.id === wallId);
   if (!w || wallDrawActive) return;
+  if (w.locked) { showToast("🔒 Dinding terkunci. Buka kunci di panel Objek."); return; }
   selectedWallId = w.id;
   selectedWallPointIdx = Math.min(selectedWallPointIdx, Math.max(0, w.points.length - 1));
   // segmen yang diklik (titik terdekat) dipilih otomatis agar Kiri/Tengah/Kanan hanya berlaku di segmen itu
@@ -3751,6 +4036,7 @@ function setWallCursorFromTap(wPos) {
   if (chDrawActive) {
     if (chGridSnap) { nx = chGridRound(wPos.x); ny = chGridRound(wPos.y); } else { nx = +wPos.x.toFixed(1); ny = +wPos.y.toFixed(1); }
     if (wallSnapChassis) { const sn = chSnapDraft({ x: nx, y: ny }, Math.max(1.5, 8 / Math.max(0.6, view.zoom))); nx = sn.x; ny = sn.y; wallSnappedActive = sn.hit; }
+    { const os = osnap(wPos); if (os) { nx = +os.x.toFixed(2); ny = +os.y.toFixed(2); wallSnappedActive = true; } }
     if ($("wallSnapBtn")) $("wallSnapBtn").classList.toggle("snapped", wallSnappedActive);
     if (Math.hypot(nx - wallCursor.x, ny - wallCursor.y) <= 1.2) { confirmWallPoint(); return; }
     wallCursor = { x: nx, y: ny }; updateWallJoyUI(); renderCAD();
@@ -3765,6 +4051,7 @@ function setWallCursorFromTap(wPos) {
       wallSnappedActive = true; wallSnapSegment = hit.segment;
     }
   }
+  { const os = osnap(wPos); if (os) { nx = +os.x.toFixed(2); ny = +os.y.toFixed(2); wallSnappedActive = true; wallSnapSegment = null; } }
   $("wallSnapBtn").classList.toggle("snapped", wallSnappedActive);
 
   const distToCurrent = Math.hypot(nx - wallCursor.x, ny - wallCursor.y);
@@ -4083,6 +4370,7 @@ canvas.addEventListener("pointerdown", e => {
   const wPos = screenToWorld(sx, sy);
   view.lastX = sx; view.lastY = sy;
 
+  if (measureMode) { view.mode = "pan"; view.lastX = sx; view.lastY = sy; measureDown = { x: sx, y: sy }; return; }
   if (cpPointerDown(wPos)) { view.mode = "drag_cp"; return; }
   if (chPointerDown(wPos, e.shiftKey || e.ctrlKey || e.metaKey)) { view.mode = "drag_chpt"; return; }
 
@@ -4513,6 +4801,7 @@ function chPointerMove(wPos, free) {
   let x = wPos.x, y = wPos.y;
   if (!free) {
     if (chGridSnap) { x = chGridRound(x); y = chGridRound(y); } else { x = Math.round(x * 2) / 2; y = Math.round(y * 2) / 2; }
+    if (single) { const o = osnap(wPos); if (o) { x = o.x; y = o.y; } }
     if (single) { const tol = 5 / Math.max(0.3, view.zoom); [P[(ref - 1 + n) % n], P[(ref + 1) % n]].forEach(q => { if (Math.abs(q.x - wPos.x) < tol) x = q.x; if (Math.abs(q.y - wPos.y) < tol) y = q.y; }); }
   }
   const dx = x - chDragState.start.x, dy = y - chDragState.start.y;

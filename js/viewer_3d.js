@@ -1394,19 +1394,39 @@ function applyLayerVisibility() {
   applyDetailLayers();
 }
 
+let layerOpen = (() => { try { return JSON.parse(localStorage.getItem("robocad3d_layer_open_v1") || "{}") || {}; } catch (e) { return {}; } })();
+function ltIsOpen(id, def) { return Object.prototype.hasOwnProperty.call(layerOpen, id) ? !!layerOpen[id] : def; }
+function ltSave() { try { localStorage.setItem("robocad3d_layer_open_v1", JSON.stringify(layerOpen)); } catch (e) {} }
+function ltToggleOpen(id, def) {
+  layerOpen[id] = !ltIsOpen(id, def); ltSave();
+  const box = $("layerTree"); if (!box) return;
+  box.querySelectorAll("[data-ch]").forEach(el => { if (el.dataset.ch === id) el.style.display = layerOpen[id] ? "" : "none"; });
+  box.querySelectorAll("[data-car]").forEach(el => { if (el.dataset.car === id) el.classList.toggle("open", layerOpen[id]); });
+}
+function ltExpandAll(open) {
+  const box = $("layerTree"); if (!box) return;
+  box.querySelectorAll("[data-car]").forEach(el => { layerOpen[el.dataset.car] = !!open; });
+  ltSave(); renderLayerTree();
+}
 function renderLayerTree() {
   const box = $("layerTree");
   if (!box) return;
   const esc = t => String(t).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   const kids = pid => layerReg.filter(r => r.parent === pid);
-  const row = (r, depth) => `<label class="lt-row lt-d${depth}"><input type="checkbox" data-lid="${esc(r.id)}" ${layerHidden.has(r.id) ? "" : "checked"} onchange="layerToggle(this.dataset.lid,this.checked)"><span>${esc(r.label)}</span></label>`;
+  const caret = (id, def, has) => has ? `<button type="button" class="lt-car ${ltIsOpen(id, def) ? "open" : ""}" data-car="${esc(id)}" onclick="event.preventDefault();event.stopPropagation();ltToggleOpen(this.dataset.car,${def})" aria-label="Lipat/buka">▸</button>` : `<span class="lt-car-sp"></span>`;
+  const row = (r, depth, has) => `<label class="lt-row lt-d${depth}">${caret(r.id, false, has)}<input type="checkbox" data-lid="${esc(r.id)}" ${layerHidden.has(r.id) ? "" : "checked"} onchange="layerToggle(this.dataset.lid,this.checked)"><span>${esc(r.label)}</span>${has ? `<em>${kids(r.id).length}</em>` : ""}</label>`;
   let html = "";
   LAYER_CATS.forEach(([cat, label]) => {
     const ch = kids(cat);
     if (!ch.length) return;
-    html += `<div class="lt-cat"><label class="lt-row lt-d0 lt-head"><input type="checkbox" data-cat="${cat}" ${opts[cat] ? "checked" : ""} onchange="layerToggleCat('${cat}',this.checked)"><span>${esc(label)}</span><em>${ch.length}</em></label>`;
-    ch.forEach(r => { html += row(r, 1); kids(r.id).forEach(r2 => { html += row(r2, 2); }); });
-    html += "</div>";
+    html += `<div class="lt-cat"><label class="lt-row lt-d0 lt-head">${caret(cat, true, true)}<input type="checkbox" data-cat="${cat}" ${opts[cat] ? "checked" : ""} onchange="layerToggleCat('${cat}',this.checked)"><span>${esc(label)}</span><em>${ch.length}</em></label>`;
+    html += `<div data-ch="${esc(cat)}" style="${ltIsOpen(cat, true) ? "" : "display:none"}">`;
+    ch.forEach(r => {
+      const k2 = kids(r.id);
+      html += row(r, 1, k2.length > 0);
+      if (k2.length) { html += `<div data-ch="${esc(r.id)}" style="${ltIsOpen(r.id, false) ? "" : "display:none"}">`; k2.forEach(r2 => { html += row(r2, 2, false); }); html += "</div>"; }
+    });
+    html += "</div></div>";
   });
   box.innerHTML = html || '<div class="lt-empty">Belum ada komponen.</div>';
 }
