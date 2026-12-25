@@ -1060,7 +1060,7 @@ function buildVerticalWalls3D(walls, deckTopZ, deckThick, explodeOffset) {
       }
       shape.lineTo(effLen, wallH);
       if (w.upperJoin) tabs.slice().reverse().forEach(tb => {          // tab atas masuk slot Deck 2
-        shape.lineTo(tb.e, wallH); shape.lineTo(tb.e, wallH + deckThick); shape.lineTo(tb.s, wallH + deckThick); shape.lineTo(tb.s, wallH);
+        const topT = parseFloat(w.topTabT) || deckThick; shape.lineTo(tb.e, wallH); shape.lineTo(tb.e, wallH + topT); shape.lineTo(tb.s, wallH + topT); shape.lineTo(tb.s, wallH);
       });
       shape.lineTo(0, wallH);
 
@@ -1244,7 +1244,7 @@ function buildRobot3D(design) {
   const mezzPads = Array.isArray(lay.mezzPads) ? lay.mezzPads : [];
   mezzPads.forEach((pd, pi) => {
     const padTopZ = deckTopZ + pd.elev + explodeDist * 0.7, pth = pd.thick || thickness;
-    const pm = createExtrudedPlateMesh(pd.poly, [], [...pd.holes, ...pd.spacers.map(sp => ({ x: sp.x, y: sp.y, d: pd.spacerHoleD }))], pth, plateMat);
+    const pm = createExtrudedPlateMesh(pd.poly, pd.cutouts || [], [...pd.holes, ...pd.spacers.map(sp => ({ x: sp.x, y: sp.y, d: pd.spacerHoleD }))], pth, plateMat);
     pm.position.y = padTopZ;
     pm.userData.partLabel = `Pad Mezanine ${pd.label} (+${pd.elev.toFixed(1)} mm, tebal ${pth} mm)`;
     layerTag(pm, `chassis/pad${pi}`, `Pad Mezanine ${pd.label}`, "chassis");
