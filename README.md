@@ -178,3 +178,4 @@ Tambahan penting saat mengubah geometri:
 - Orbit kamera sekarang bisa memutar sampai melihat dari bawah body (batas phi = π−0.06). Mode simulator tetap dibatasi di atas lantai.
 - Preset kamera baru **BTM** (Tampak Bawah) di menu kamera.
 - Jendela Layer dibuat ringkas (lebar 208 px, chip & baris lebih kecil) dan semua kategori tree tertutup secara default; klik ▸ untuk membuka, atau tombol "Buka ▾".
+- Velg/roda kustom (GLB): sisi kiri otomatis diputar 180° sehingga kedua sisi simetris (mirror) terhadap sasis.
