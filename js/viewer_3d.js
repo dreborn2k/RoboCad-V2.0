@@ -1272,6 +1272,13 @@ function buildRobot3D(design) {
     [-1, 1].forEach(sign => {
       const side = sign < 0 ? "L" : "R";
       const wMesh = createWheelMesh(wheelDia, wheelWidth, tireType);
+      // Model velg kustom (GLB) hanya satu arah: sisi kiri diputar 180° (sumbu vertikal) agar simetris/mirror terhadap sasis
+      if (customPartModels.wheel && side === "L" && wMesh.children.length) {
+        const flipper = new THREE.Group();
+        flipper.rotation.y = Math.PI;
+        [...wMesh.children].forEach(ch => flipper.add(ch));
+        wMesh.add(flipper);
+      }
       wMesh.position.set(sign * (wx + explodeDist * 0.65), axleCenterZ, -ay);
       applyUnifiedSlotTransform(wMesh, "wheel", sign);
       wMesh.userData.simWheel = { side, r: wheelDia / 2, w: wheelWidth };
