@@ -4,12 +4,14 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1.0,maximum-scale=1.0,user-scalable=no">
 <meta name="theme-color" content="#0B0F19">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="RoboCAD">
 <link rel="manifest" href="./manifest.json">
 <title>RoboCAD Design — By DmarchX Robotic</title>
-<link rel="stylesheet" href="css/index.css?v=20261229b">
+<link rel="stylesheet" href="css/index.css?v=20261230a">
 </head>
 <body>
 <input type="file" id="openDesignFileInput" accept=".json,.robocad.json" style="display:none;" onchange="handleFileImport(event)">
@@ -33,7 +35,24 @@
     <span class="project-tag" id="projectNameBadge" title="Nama Desain Aktif">Soccer_4WD_Default</span>
   </div>
   <div class="header-right">
-    </header>
+    <div class="pill-scroll">
+          <div class="vw-wrap">
+            <button type="button" class="tool-pill" id="pillView" onclick="toggleViewMenu(event)" title="Tampilan layer">👁<span class="lbl"> Tampilan</span> ▾</button>
+            <div class="vw-menu" id="viewMenu" onclick="event.stopPropagation()">
+              <button type="button" class="tool-pill active" id="pillDim" onclick="toggleLayer('dim')">Dimensi</button>
+              <button type="button" class="tool-pill active" id="pillElec" onclick="toggleLayer('elec')">Komponen</button>
+              <button type="button" class="tool-pill active" id="pillCog" onclick="toggleLayer('cog')">CoG &amp; Target</button>
+              <button type="button" class="tool-pill active" id="pillOrtho" onclick="toggleLayer('ortho')">📐 Tampak D/S</button>
+              <button type="button" class="tool-pill active" id="pillGrid" onclick="toggleLayer('grid')">Grid</button>
+              <button type="button" class="tool-pill" id="pillBlueprint" onclick="toggleCleanBlueprint()">Blueprint</button>
+            </div>
+          </div>
+          <span class="pill-sep"></span>
+          <button type="button" class="tool-pill ico" id="btnUndo" onclick="undoAction()" title="Undo (Ctrl+Z)">↩️<span class="lbl"> Undo</span></button>
+          <button type="button" class="tool-pill ico" id="btnRedo" onclick="redoAction()" title="Redo (Ctrl+Y)">↪️<span class="lbl"> Redo</span></button>
+        </div>
+  </div>
+</header>
 <nav class="menubar" id="menuBar">
   <div class="mb-item"><button type="button" class="mb-btn" data-menu="mnFile" onclick="mbToggle('mnFile',event)">File</button>
     <div class="dropdown-menu mb-menu" id="mnFile" onclick="event.stopPropagation()">
@@ -43,6 +62,7 @@
       <div class="drop-sep"></div>
       <button type="button" class="drop-item" onclick="closeDropdowns();openSaveAsModal()"><span class="mi-l">💾 Simpan Sebagai (Lokal / JSON)...</span></button>
       <button type="button" class="drop-item" onclick="closeDropdowns();openCloudModal('save')"><span class="mi-l">☁️ Simpan ke Cloud (Save/)</span></button>
+      <button type="button" class="drop-item" onclick="closeDropdowns();openRecoverList()"><span class="mi-l">🕘 Pulihkan Versi Otomatis...</span></button>
     </div></div>
   <div class="mb-item"><button type="button" class="mb-btn" data-menu="mnEdit" onclick="mbToggle('mnEdit',event)">Edit</button>
     <div class="dropdown-menu mb-menu" id="mnEdit" onclick="event.stopPropagation()">
@@ -89,6 +109,7 @@
       <button type="button" class="drop-item" onclick="closeDropdowns();openBomModal()"><span class="mi-l">📋 Daftar Material &amp; BOM</span></button>
       <button type="button" class="drop-item" onclick="closeDropdowns();openFastenerModal()"><span class="mi-l">🔩 Daftar Baut &amp; Checklist Rakit</span></button>
       <div class="drop-sep"></div>
+      <button type="button" class="drop-item" onclick="closeDropdowns();exportDrawingSheet()"><span class="mi-l">🗒 Lembar Gambar Teknik (PDF)</span></button>
       <button type="button" class="drop-item" onclick="closeDropdowns();exportDXF()"><span class="mi-l">📐 Export DXF R12 (mm)</span></button>
       <button type="button" class="drop-item" onclick="closeDropdowns();exportSVG1to1()"><span class="mi-l">🖨️ Export SVG Skala 1:1</span></button>
     </div></div>
@@ -97,6 +118,7 @@
       <button type="button" class="drop-item" onclick="closeDropdowns();openHelpModal()"><span class="mi-l">❓ Panduan &amp; Shortcut</span><span class="kbd">?</span></button>
       <a href="https://wa.me/628551291055?text=Halo%20DmarchX%20Robotic%2C%20saya%20ingin%20bertanya%20tentang%20RoboCAD%20Design" target="_blank" rel="noopener noreferrer" class="drop-item" style="color:#34d399;">💬 WhatsApp DmarchX</a>
     </div></div>
+  <div class="mb-item mb-search"><button type="button" class="mb-btn" onclick="openCommandPalette()" title="Cari perintah (Ctrl+K)">🔍<span class="lbl"> Cari…  Ctrl+K</span></button></div>
 </nav>
 
 
@@ -526,24 +548,7 @@
 
   <main class="viewport-area">
     <div class="canvas-container" id="canvasContainer">
-      <div class="floating-toolbar">
-        <div class="pill-scroll">
-          <div class="vw-wrap">
-            <button type="button" class="tool-pill" id="pillView" onclick="toggleViewMenu(event)" title="Tampilan layer">👁 Tampilan ▾</button>
-            <div class="vw-menu" id="viewMenu" onclick="event.stopPropagation()">
-              <button type="button" class="tool-pill active" id="pillDim" onclick="toggleLayer('dim')">Dimensi</button>
-              <button type="button" class="tool-pill active" id="pillElec" onclick="toggleLayer('elec')">Komponen</button>
-              <button type="button" class="tool-pill active" id="pillCog" onclick="toggleLayer('cog')">CoG &amp; Target</button>
-              <button type="button" class="tool-pill active" id="pillOrtho" onclick="toggleLayer('ortho')">📐 Tampak D/S</button>
-              <button type="button" class="tool-pill active" id="pillGrid" onclick="toggleLayer('grid')">Grid</button>
-              <button type="button" class="tool-pill" id="pillBlueprint" onclick="toggleCleanBlueprint()">Blueprint</button>
-            </div>
-          </div>
-          <span class="pill-sep"></span>
-          <button type="button" class="tool-pill ico" id="btnUndo" onclick="undoAction()" title="Undo (Ctrl+Z)">↩️<span class="lbl"> Undo</span></button>
-          <button type="button" class="tool-pill ico" id="btnRedo" onclick="redoAction()" title="Redo (Ctrl+Y)">↪️<span class="lbl"> Redo</span></button>
-        </div>
-      </div>
+      <div class="pro-status" id="proStatus"></div>
 
       <div class="cad-dock" id="cadDock">
         <button type="button" id="dkSel" class="active" onclick="cadTool('select')" title="Pilih (V / Esc)">↖</button>
@@ -896,6 +901,6 @@
 
 <div id="toast">Notifikasi</div>
 
-<script src="js/index.js?v=20261229b"></script>
+<script src="js/index.js?v=20261230a"></script>
 </body>
 </html>

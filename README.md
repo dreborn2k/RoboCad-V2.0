@@ -188,3 +188,10 @@ Tambahan penting saat mengubah geometri:
 
 ## Menu bar gaya Office
 Baris menu di bawah header: **File** (Baru/Buka/Simpan), **Edit** (Undo, Redo, Mode Pilih, Browser Objek, Hapus), **Tampilan** (layer, snap, pas layar), **Gambar** (sasis bebas, dinding, pad, ukur, impor DXF), **Analisis** (Check Design, Report), **Produksi** (Cutting List, Nesting, Kerf, BOM, Baut, DXF, SVG), **Bantuan**. Klik membuka menu, lalu geser ke menu lain cukup dengan hover (desktop). Menu otomatis menyesuaikan posisi di layar HP.
+
+## Paket "Pro"
+- **Ctrl+K / 🔍**: palet perintah, cari semua menu dan fitur dengan mengetik.
+- **Status bar** di kanvas: koordinat kursor (mm), zoom, status snap, jam autosave terakhir.
+- **File ▸ Pulihkan Versi Otomatis**: 6 versi terakhir (dicatat ±tiap 1 menit saat mengedit) di browser.
+- **Produksi ▸ Lembar Gambar Teknik (PDF)**: A4 landscape dengan kotak judul (nama, ukuran, tanggal, revisi, digambar oleh), tampak atas/depan/samping, dan BOM. Pilih Cetak → Simpan sebagai PDF.
+- **PWA**: `manifest.json`, `sw.js`, `icons/`. Bisa "Tambahkan ke layar utama" dan jalan offline. Service worker memakai network-first, jadi versi terbaru selalu diambil saat online.
