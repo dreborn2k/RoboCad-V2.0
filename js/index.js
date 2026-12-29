@@ -6527,3 +6527,143 @@ window.addEventListener("load", () => {
   if (!restored) applyPreset("soccer_4wd");
   resizeCanvas(); fitView(true);
 });
+
+/* =====================================================================
+   PRO MODULE: status bar, palet perintah (Ctrl+K), riwayat autosave,
+   lembar gambar teknik (cetak/PDF), registrasi PWA
+   ===================================================================== */
+let lastSavedAt = 0;
+const SNAP_KEY = "robocad2d_snapshots_v1";
+(function () {
+  const _as = autoSaveLastState;
+  autoSaveLastState = function () { _as(); lastSavedAt = Date.now(); proSnapThrottled(); proStatusRender(); };
+})();
+let proSnapAt = 0;
+function proSnapThrottled() {
+  const now = Date.now(); if (now - proSnapAt < 60000) return; proSnapAt = now;
+  try {
+    const list = JSON.parse(localStorage.getItem(SNAP_KEY) || "[]");
+    const payload = JSON.stringify(serializeDesign(currentProjectName));
+    if (list.length && list[0].data === payload) return;
+    list.unshift({ t: now, name: currentProjectName, data: payload });
+    while (list.length > 6) list.pop();
+    localStorage.setItem(SNAP_KEY, JSON.stringify(list));
+  } catch (e) { /* kuota penuh: abaikan */ }
+}
+function proOverlay(title, placeholder, rows, onPick, withInput) {
+  closeProOverlay();
+  const o = document.createElement("div"); o.id = "proOverlay"; o.className = "pro-overlay";
+  o.innerHTML = `<div class="pro-box"><div class="pro-title">${title}</div>${withInput ? `<input id="proInput" type="text" autocomplete="off" placeholder="${placeholder}">` : ""}<div class="pro-list" id="proList"></div></div>`;
+  o.addEventListener("click", e => { if (e.target === o) closeProOverlay(); });
+  document.body.appendChild(o);
+  let idx = 0, shown = rows;
+  const list = $("proList");
+  const draw = () => {
+    list.innerHTML = "";
+    if (!shown.length) { list.innerHTML = '<div class="pro-empty">Tidak ada hasil.</div>'; return; }
+    shown.forEach((r, i) => {
+      const d = document.createElement("div"); d.className = "pro-row" + (i === idx ? " sel" : "");
+      d.innerHTML = `<span>${r.label}</span><small>${r.hint || ""}</small>`;
+      d.addEventListener("click", () => { closeProOverlay(); onPick(r); });
+      list.appendChild(d);
+    });
+    const s = list.querySelector(".sel"); if (s && s.scrollIntoView) s.scrollIntoView({ block: "nearest" });
+  };
+  draw();
+  const inp = $("proInput");
+  const key = e => {
+    if (e.key === "Escape") { closeProOverlay(); e.preventDefault(); }
+    else if (e.key === "ArrowDown") { idx = Math.min(shown.length - 1, idx + 1); draw(); e.preventDefault(); }
+    else if (e.key === "ArrowUp") { idx = Math.max(0, idx - 1); draw(); e.preventDefault(); }
+    else if (e.key === "Enter" && shown[idx]) { const r = shown[idx]; closeProOverlay(); onPick(r); e.preventDefault(); }
+  };
+  if (inp) {
+    inp.addEventListener("input", () => { const q = inp.value.trim().toLowerCase(); shown = q ? rows.filter(r => (r.label + " " + (r.hint || "")).toLowerCase().includes(q)) : rows; idx = 0; draw(); });
+    inp.addEventListener("keydown", key); setTimeout(() => inp.focus(), 30);
+  } else { o._key = key; document.addEventListener("keydown", key, true); }
+}
+function closeProOverlay() { const o = $("proOverlay"); if (o) { if (o._key) document.removeEventListener("keydown", o._key, true); o.remove(); } }
+function proCommands() {
+  const cmds = [];
+  document.querySelectorAll(".menubar .mb-item").forEach(mi => {
+    const menu = mi.querySelector(".mb-btn").textContent.trim();
+    mi.querySelectorAll(".mb-menu .drop-item").forEach(b => {
+      const lab = (b.querySelector(".mi-l") || b).textContent.trim(); if (!lab) return;
+      cmds.push({ label: lab, hint: menu + (b.querySelector(".kbd") ? " · " + b.querySelector(".kbd").textContent : ""), run: () => b.click() });
+    });
+  });
+  cmds.push({ label: "🧊 Buka Viewer 3D", hint: "Navigasi", run: () => openViewer3D() });
+  cmds.push({ label: "🗒 Lembar Gambar Teknik (PDF)", hint: "Produksi", run: () => exportDrawingSheet() });
+  cmds.push({ label: "🕘 Pulihkan Versi Otomatis...", hint: "File", run: () => openRecoverList() });
+  return cmds;
+}
+function openCommandPalette() { const c = proCommands(); proOverlay("Cari perintah", "Ketik perintah, mis. dxf, undo, dinding...", c, r => r.run(), true); }
+function openRecoverList() {
+  let list = []; try { list = JSON.parse(localStorage.getItem(SNAP_KEY) || "[]"); } catch (e) {}
+  const rows = list.map((s, i) => ({ label: `🕘 ${new Date(s.t).toLocaleString("id-ID")}`, hint: s.name, i }));
+  if (!rows.length) return showToast("Belum ada versi otomatis. Versi dicatat tiap ±1 menit saat Anda mengedit.");
+  proOverlay("Pulihkan versi otomatis", "", rows, r => {
+    try { pushUndoSnapshot(); loadDesignPayload(JSON.parse(list[r.i].data), "🕘 Versi otomatis dipulihkan (bisa di-Undo).", false); } catch (e) { showToast("⚠️ Gagal memulihkan: " + e.message); }
+  }, false);
+}
+/* ---- Status bar ---- */
+let proStatusRaf = 0, proCursor = null;
+function proStatusRender() {
+  const el = $("proStatus"); if (!el) return;
+  const c = proCursor ? `X ${proCursor.x.toFixed(1)}  Y ${proCursor.y.toFixed(1)} mm` : "X –  Y – mm";
+  const sv = lastSavedAt ? new Date(lastSavedAt).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" }) : "–";
+  el.textContent = `${c} │ ${Math.round((view.zoom || 1) * 100)}% │ ${osnapOn ? "🧲 Snap" : "Snap off"} │ 💾 ${sv}`;
+}
+function proStatusSchedule() { if (proStatusRaf) return; proStatusRaf = requestAnimationFrame(() => { proStatusRaf = 0; proStatusRender(); }); }
+/* ---- Lembar gambar teknik ---- */
+function exportDrawingSheet() {
+  let meta = { rev: "A", by: "DmarchX Robotic" };
+  try { meta = Object.assign(meta, JSON.parse(localStorage.getItem("robocad_sheet_meta") || "{}")); } catch (e) {}
+  const rev = prompt("Nomor revisi untuk kotak judul:", meta.rev); if (rev === null) return;
+  const by = prompt("Digambar oleh:", meta.by); if (by === null) return;
+  meta = { rev: rev || "A", by: by || "-" }; try { localStorage.setItem("robocad_sheet_meta", JSON.stringify(meta)); } catch (e) {}
+  const saveL = Object.assign({}, layers), sv = { z: view.zoom, px: view.panX, py: view.panY, ua: view.userAdjusted };
+  let img = "", bom = "";
+  try {
+    layers.dim = true; layers.ortho = true; layers.grid = false; layers.elec = true;
+    view.userAdjusted = false; fitView(true); renderCAD();
+    img = $("cadCanvas").toDataURL("image/png");
+    openBomModal(); bom = $("bomContentBox").textContent; $("bomModal").classList.remove("show");
+  } finally { Object.assign(layers, saveL); view.zoom = sv.z; view.panX = sv.px; view.panY = sv.py; view.userAdjusted = sv.ua; renderCAD(); }
+  const esc = s => String(s).replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
+  const g = (state && geom) ? `${state.W} × ${state.L} × ${state.thickness} mm` : "";
+  const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Lembar Gambar - ${esc(currentProjectName)}</title><style>
+@page{size:A4 landscape;margin:8mm}*{box-sizing:border-box}body{margin:0;font-family:Arial,Helvetica,sans-serif;color:#111}
+.sheet{border:2px solid #111;height:194mm;display:grid;grid-template-columns:1fr 78mm;grid-template-rows:1fr auto}
+.draw{grid-row:1/3;border-right:2px solid #111;display:flex;align-items:center;justify-content:center;overflow:hidden;background:#fff}
+.draw img{max-width:100%;max-height:100%;filter:invert(1) hue-rotate(180deg)}
+.bom{padding:6px 8px;font-size:9.5px;overflow:hidden}.bom h3{margin:0 0 4px;font-size:11px;border-bottom:1px solid #111;padding-bottom:2px}.bom pre{margin:0;white-space:pre-wrap;font-family:Consolas,monospace;font-size:8.6px;line-height:1.3}
+table.tb{border-top:2px solid #111;border-collapse:collapse;width:100%;font-size:10px}table.tb td{border:1px solid #111;padding:3px 5px}table.tb .l{font-size:7.5px;color:#555;display:block}table.tb .big{font-size:14px;font-weight:700}
+.noprint{position:fixed;top:6px;right:8px}@media print{.noprint{display:none}}
+</style></head><body><button class="noprint" onclick="window.print()">🖨️ Cetak / Simpan PDF</button>
+<div class="sheet"><div class="draw"><img src="${img}"></div>
+<div class="bom"><h3>DAFTAR MATERIAL (BOM)</h3><pre>${esc(bom)}</pre></div>
+<table class="tb"><tr><td colspan="2"><span class="l">NAMA DESAIN</span><span class="big">${esc(currentProjectName)}</span></td></tr>
+<tr><td><span class="l">UKURAN SASIS</span>${esc(g)}</td><td><span class="l">SATUAN</span>mm</td></tr>
+<tr><td><span class="l">TANGGAL</span>${new Date().toLocaleDateString("id-ID")}</td><td><span class="l">REVISI</span>${esc(meta.rev)}</td></tr>
+<tr><td><span class="l">DIGAMBAR</span>${esc(meta.by)}</td><td><span class="l">SKALA</span>Sesuai tampilan (lihat dimensi)</td></tr>
+<tr><td colspan="2"><span class="l">PERANGKAT LUNAK</span>RoboCAD Design · By DmarchX Robotic</td></tr></table></div>
+<script>window.addEventListener("load",()=>setTimeout(()=>window.print(),400));</script></body></html>`;
+  const w = window.open("", "_blank");
+  if (!w) { triggerDownload(new Blob([html], { type: "text/html;charset=utf-8" }), `${currentProjectName.replace(/[^a-zA-Z0-9_-]/g, "_")}_Lembar_Gambar.html`); return showToast("Pop-up diblokir: lembar gambar diunduh sebagai HTML. Buka lalu Cetak → PDF."); }
+  w.document.open(); w.document.write(html); w.document.close();
+  showToast("🗒 Lembar gambar dibuka. Pilih Cetak → Simpan sebagai PDF.");
+}
+/* ---- Pasang listener ---- */
+window.addEventListener("load", () => {
+  const cv = $("cadCanvas");
+  if (cv) {
+    cv.addEventListener("pointermove", e => { const r = cv.getBoundingClientRect(); const w = screenToWorld(e.clientX - r.left, e.clientY - r.top); proCursor = { x: w.x, y: w.y }; proStatusSchedule(); });
+    cv.addEventListener("wheel", proStatusSchedule, { passive: true });
+  }
+  setInterval(proStatusRender, 5000); proStatusRender();
+  document.addEventListener("keydown", e => {
+    if ((e.ctrlKey || e.metaKey) && (e.key === "k" || e.key === "K")) { e.preventDefault(); $("proOverlay") ? closeProOverlay() : openCommandPalette(); }
+  });
+  if ("serviceWorker" in navigator && location.protocol.startsWith("http")) navigator.serviceWorker.register("./sw.js").catch(() => {});
+});
