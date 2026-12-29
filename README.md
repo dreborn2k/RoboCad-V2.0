@@ -179,3 +179,12 @@ Tambahan penting saat mengubah geometri:
 - Preset kamera baru **BTM** (Tampak Bawah) di menu kamera.
 - Jendela Layer dibuat ringkas (lebar 208 px, chip & baris lebih kecil) dan semua kategori tree tertutup secara default; klik ▸ untuk membuka, atau tombol "Buka ▾".
 - Velg/roda kustom (GLB): sisi kiri otomatis diputar 180° sehingga kedua sisi simetris (mirror) terhadap sasis.
+- Impor STL (biner & ASCII) untuk komponen 3D kustom lewat tombol unggah model; satuan diasumsikan mm, warna dari preset abu-abu (ubah lewat Material), arah/skala diatur di panel transform.
+
+## Pad: celah pendek → lapisan pad, menu File berkategori, toolbar ringkas
+- Bila celah penyangga pad (elevasi − tebal pad) < 3 mm (mode dinding) atau < 1 mm (mode spacer), tombol "Buat Dinding Penyangga" menawarkan **lapisan pad** setebal celah: tebal pad total naik sehingga pad menempel langsung di deck (tanpa spacer/dinding). Check Design juga menyediakan tombol perbaikan "Tambah lapisan pad X mm". Potong 2 lapis lalu rekatkan, atau pakai satu plat setebal total.
+- Menu File dikelompokkan: Berkas, Analisis & Validasi, Dokumentasi Rakit, Produksi & Potong (+ Ekspor file), Bantuan.
+- Toolbar kanvas: layer (Dimensi, Komponen, CoG, Tampak D/S, Grid, Blueprint) masuk dropdown "👁 Tampilan"; Undo/Redo tetap terlihat tanpa scroll horizontal.
+
+## Menu bar gaya Office
+Baris menu di bawah header: **File** (Baru/Buka/Simpan), **Edit** (Undo, Redo, Mode Pilih, Browser Objek, Hapus), **Tampilan** (layer, snap, pas layar), **Gambar** (sasis bebas, dinding, pad, ukur, impor DXF), **Analisis** (Check Design, Report), **Produksi** (Cutting List, Nesting, Kerf, BOM, Baut, DXF, SVG), **Bantuan**. Klik membuka menu, lalu geser ke menu lain cukup dengan hover (desktop). Menu otomatis menyesuaikan posisi di layar HP.

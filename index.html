@@ -9,7 +9,7 @@
 <meta name="apple-mobile-web-app-title" content="RoboCAD">
 <link rel="manifest" href="./manifest.json">
 <title>RoboCAD Design — By DmarchX Robotic</title>
-<link rel="stylesheet" href="css/index.css?v=20261226c">
+<link rel="stylesheet" href="css/index.css?v=20261229b">
 </head>
 <body>
 <input type="file" id="openDesignFileInput" accept=".json,.robocad.json" style="display:none;" onchange="handleFileImport(event)">
@@ -33,31 +33,72 @@
     <span class="project-tag" id="projectNameBadge" title="Nama Desain Aktif">Soccer_4WD_Default</span>
   </div>
   <div class="header-right">
-    <div class="dropdown-wrap">
-      <button type="button" class="btn btn-primary" onclick="toggleDropdown('fileMenu',event)">📁 File ▾</button>
-      <div class="dropdown-menu" id="fileMenu">
-        <button type="button" class="drop-item" onclick="closeDropdowns();newDesign()">＋ NEW — Desain Kosong</button>
-        <button type="button" class="drop-item" onclick="closeDropdowns();openProjectModal()">📂 Open Desain...</button>
-        <button type="button" class="drop-item" onclick="closeDropdowns();openCloudModal('open')">☁️ Open from Cloud</button>
-        <button type="button" class="drop-item" onclick="closeDropdowns();openSaveAsModal()">💾 Save As (Lokal / JSON)...</button>
-        <button type="button" class="drop-item" onclick="closeDropdowns();openCloudModal('save')">☁️ Save to Cloud (Save/)</button>
-        <div class="drop-sep"></div>
-        <button type="button" class="drop-item" onclick="closeDropdowns();openCuttingListModal()" style="color:#38bdf8;">✂️ Cutting List &amp; Sambungan</button>
-        <button type="button" class="drop-item" onclick="closeDropdowns();openBomModal()">📋 Daftar Material &amp; BOM</button>
-        <button type="button" class="drop-item" onclick="closeDropdowns();openFastenerModal()">🔩 Daftar Baut &amp; Checklist Rakit</button>
-        <button type="button" class="drop-item" onclick="closeDropdowns();exportDXF()">📐 Export DXF R12 (mm)</button>
-        <button type="button" class="drop-item" onclick="closeDropdowns();openNestModal()">🧩 Nesting Lembar &amp; Estimasi Potong</button>
-        <button type="button" class="drop-item" onclick="closeDropdowns();openKerfModal()">🔧 Kerf Potong &amp; Lembar Uji Sambungan</button>
-        <button type="button" class="drop-item" onclick="closeDropdowns();exportSVG1to1()">🖨️ Export SVG Skala 1:1</button>
-        <div class="drop-sep"></div>
-        <button type="button" class="drop-item" onclick="closeDropdowns();openDesignCheckModal()">🩺 Check Design (Analisa)</button>
-        <button type="button" class="drop-item" onclick="closeDropdowns();exportDesignReport()">📄 Export Report Analisa (HTML/PDF)</button>
-        <button type="button" class="drop-item" onclick="closeDropdowns();openHelpModal()">❓ Panduan &amp; Shortcut</button>
-        <a href="https://wa.me/628551291055?text=Halo%20DmarchX%20Robotic%2C%20saya%20ingin%20bertanya%20tentang%20RoboCAD%20Design" target="_blank" rel="noopener noreferrer" class="drop-item" style="color:#34d399;">💬 WhatsApp DmarchX</a>
-      </div>
-    </div>
-  </div>
-</header>
+    </header>
+<nav class="menubar" id="menuBar">
+  <div class="mb-item"><button type="button" class="mb-btn" data-menu="mnFile" onclick="mbToggle('mnFile',event)">File</button>
+    <div class="dropdown-menu mb-menu" id="mnFile" onclick="event.stopPropagation()">
+      <button type="button" class="drop-item" onclick="closeDropdowns();newDesign()"><span class="mi-l">＋ Baru — Desain Kosong</span></button>
+      <button type="button" class="drop-item" onclick="closeDropdowns();openProjectModal()"><span class="mi-l">📂 Buka Desain...</span></button>
+      <button type="button" class="drop-item" onclick="closeDropdowns();openCloudModal('open')"><span class="mi-l">☁️ Buka dari Cloud</span></button>
+      <div class="drop-sep"></div>
+      <button type="button" class="drop-item" onclick="closeDropdowns();openSaveAsModal()"><span class="mi-l">💾 Simpan Sebagai (Lokal / JSON)...</span></button>
+      <button type="button" class="drop-item" onclick="closeDropdowns();openCloudModal('save')"><span class="mi-l">☁️ Simpan ke Cloud (Save/)</span></button>
+    </div></div>
+  <div class="mb-item"><button type="button" class="mb-btn" data-menu="mnEdit" onclick="mbToggle('mnEdit',event)">Edit</button>
+    <div class="dropdown-menu mb-menu" id="mnEdit" onclick="event.stopPropagation()">
+      <button type="button" class="drop-item" onclick="closeDropdowns();undoAction()"><span class="mi-l">↩️ Undo</span><span class="kbd">Ctrl+Z</span></button>
+      <button type="button" class="drop-item" onclick="closeDropdowns();redoAction()"><span class="mi-l">↪️ Redo</span><span class="kbd">Ctrl+Y</span></button>
+      <div class="drop-sep"></div>
+      <button type="button" class="drop-item" onclick="closeDropdowns();cadTool('select')"><span class="mi-l">↖ Mode Pilih</span><span class="kbd">V</span></button>
+      <button type="button" class="drop-item" data-chk="objects" onclick="closeDropdowns();cadTool('objects')"><span class="mi-l">🗂 Browser Objek</span><span class="kbd">O</span></button>
+      <div class="drop-sep"></div>
+      <button type="button" class="drop-item" onclick="closeDropdowns();menuDeleteSel()"><span class="mi-l">🗑 Hapus Objek Terpilih</span><span class="kbd">Del</span></button>
+    </div></div>
+  <div class="mb-item"><button type="button" class="mb-btn" data-menu="mnView" onclick="mbToggle('mnView',event)">Tampilan</button>
+    <div class="dropdown-menu mb-menu" id="mnView" onclick="event.stopPropagation()">
+      <button type="button" class="drop-item" data-chk="dim" onclick="closeDropdowns();toggleLayer('dim')"><span class="mi-l">Dimensi</span></button>
+      <button type="button" class="drop-item" data-chk="elec" onclick="closeDropdowns();toggleLayer('elec')"><span class="mi-l">Komponen</span></button>
+      <button type="button" class="drop-item" data-chk="cog" onclick="closeDropdowns();toggleLayer('cog')"><span class="mi-l">CoG &amp; Target</span></button>
+      <button type="button" class="drop-item" data-chk="ortho" onclick="closeDropdowns();toggleLayer('ortho')"><span class="mi-l">📐 Tampak Depan/Samping</span></button>
+      <button type="button" class="drop-item" data-chk="grid" onclick="closeDropdowns();toggleLayer('grid')"><span class="mi-l">Grid</span></button>
+      <button type="button" class="drop-item" data-chk="blueprint" onclick="closeDropdowns();toggleCleanBlueprint()"><span class="mi-l">Blueprint Bersih</span></button>
+      <div class="drop-sep"></div>
+      <button type="button" class="drop-item" data-chk="snap" onclick="closeDropdowns();cadTool('snap')"><span class="mi-l">🧲 Snap Objek</span><span class="kbd">S</span></button>
+      <button type="button" class="drop-item" onclick="closeDropdowns();cadTool('fit')"><span class="mi-l">⤢ Pas Layar</span><span class="kbd">F</span></button>
+    </div></div>
+  <div class="mb-item"><button type="button" class="mb-btn" data-menu="mnDraw" onclick="mbToggle('mnDraw',event)">Gambar</button>
+    <div class="dropdown-menu mb-menu" id="mnDraw" onclick="event.stopPropagation()">
+      <button type="button" class="drop-item" onclick="closeDropdowns();cadTool('chassis')"><span class="mi-l">✏️ Sasis Bebas</span><span class="kbd">C</span></button>
+      <button type="button" class="drop-item" onclick="closeDropdowns();cadTool('wall')"><span class="mi-l">🧱 Dinding Vertikal</span><span class="kbd">W</span></button>
+      <button type="button" class="drop-item" onclick="closeDropdowns();cadTool('pad')"><span class="mi-l">🟪 Pad Mezanine</span><span class="kbd">P</span></button>
+      <button type="button" class="drop-item" onclick="closeDropdowns();cadTool('measure')"><span class="mi-l">📏 Ukur Jarak &amp; Sudut</span><span class="kbd">M</span></button>
+      <div class="drop-sep"></div>
+      <button type="button" class="drop-item" onclick="closeDropdowns();$('importChassisDxfInput').click()"><span class="mi-l">📥 Impor Kontur Sasis (DXF)...</span></button>
+    </div></div>
+  <div class="mb-item"><button type="button" class="mb-btn" data-menu="mnAnalyze" onclick="mbToggle('mnAnalyze',event)">Analisis</button>
+    <div class="dropdown-menu mb-menu" id="mnAnalyze" onclick="event.stopPropagation()">
+      <button type="button" class="drop-item" onclick="closeDropdowns();openDesignCheckModal()"><span class="mi-l">🩺 Check Design (Analisa)</span></button>
+      <button type="button" class="drop-item" onclick="closeDropdowns();exportDesignReport()"><span class="mi-l">📄 Report Analisa (HTML/PDF)</span></button>
+    </div></div>
+  <div class="mb-item"><button type="button" class="mb-btn" data-menu="mnProd" onclick="mbToggle('mnProd',event)">Produksi</button>
+    <div class="dropdown-menu mb-menu" id="mnProd" onclick="event.stopPropagation()">
+      <button type="button" class="drop-item" style="color:#38bdf8;" onclick="closeDropdowns();openCuttingListModal()"><span class="mi-l">✂️ Cutting List &amp; Sambungan</span></button>
+      <button type="button" class="drop-item" onclick="closeDropdowns();openNestModal()"><span class="mi-l">🧩 Nesting Lembar &amp; Estimasi</span></button>
+      <button type="button" class="drop-item" onclick="closeDropdowns();openKerfModal()"><span class="mi-l">🔧 Kerf &amp; Lembar Uji Sambungan</span></button>
+      <div class="drop-sep"></div>
+      <button type="button" class="drop-item" onclick="closeDropdowns();openBomModal()"><span class="mi-l">📋 Daftar Material &amp; BOM</span></button>
+      <button type="button" class="drop-item" onclick="closeDropdowns();openFastenerModal()"><span class="mi-l">🔩 Daftar Baut &amp; Checklist Rakit</span></button>
+      <div class="drop-sep"></div>
+      <button type="button" class="drop-item" onclick="closeDropdowns();exportDXF()"><span class="mi-l">📐 Export DXF R12 (mm)</span></button>
+      <button type="button" class="drop-item" onclick="closeDropdowns();exportSVG1to1()"><span class="mi-l">🖨️ Export SVG Skala 1:1</span></button>
+    </div></div>
+  <div class="mb-item"><button type="button" class="mb-btn" data-menu="mnHelp" onclick="mbToggle('mnHelp',event)">Bantuan</button>
+    <div class="dropdown-menu mb-menu" id="mnHelp" onclick="event.stopPropagation()">
+      <button type="button" class="drop-item" onclick="closeDropdowns();openHelpModal()"><span class="mi-l">❓ Panduan &amp; Shortcut</span><span class="kbd">?</span></button>
+      <a href="https://wa.me/628551291055?text=Halo%20DmarchX%20Robotic%2C%20saya%20ingin%20bertanya%20tentang%20RoboCAD%20Design" target="_blank" rel="noopener noreferrer" class="drop-item" style="color:#34d399;">💬 WhatsApp DmarchX</a>
+    </div></div>
+</nav>
+
 
 <div class="workspace">
   <aside class="panel-settings" id="panelSettings">
@@ -359,7 +400,7 @@
           </div>
           <div class="spec-box" id="gcInfo" style="font-size:11px;"></div>
           <div class="grid-3" id="padRow" style="display:none;" title="Dinamo yang bertumpu di plat (N20/GA12) dinaikkan di atas pad kecil per dinamo, ditopang spacer M3.">
-            <div class="field"><label>Tebal Pad (mm)</label><input type="number" id="padThick" value="3" min="1" max="6" step="0.5" oninput="onParamChange()"></div>
+            <div class="field"><label>Tebal Pad (mm)</label><input type="number" id="padThick" value="3" min="1" max="12" step="0.5" oninput="onParamChange()"></div>
             <div class="field"><label>Margin Pad (mm)</label><input type="number" id="padMargin" value="4" min="1" max="12" step="0.5" oninput="onParamChange()"></div>
             <div class="field"><label>Spacer / Pad</label><select id="padSpacerN" onchange="onParamChange()"><option value="2" selected>2 titik</option><option value="4">4 titik</option></select></div>
             <div class="field"><label>Penyangga Pad</label><select id="padSupport" onchange="onParamChange()" title="Spacer M3, atau dinding vertikal bertab-slot (tanpa spacer)."><option value="spacer" selected>Spacer M3</option><option value="wall">Dinding vertikal (tab-slot)</option></select></div>
@@ -487,14 +528,20 @@
     <div class="canvas-container" id="canvasContainer">
       <div class="floating-toolbar">
         <div class="pill-scroll">
-          <button type="button" class="tool-pill active" id="pillDim" onclick="toggleLayer('dim')">Dimensi</button>
-          <button type="button" class="tool-pill active" id="pillElec" onclick="toggleLayer('elec')">Komponen</button>
-          <button type="button" class="tool-pill active" id="pillCog" onclick="toggleLayer('cog')">CoG &amp; Target</button>
-          <button type="button" class="tool-pill active" id="pillOrtho" onclick="toggleLayer('ortho')">📐 Tampak D/S</button>
-          <button type="button" class="tool-pill active" id="pillGrid" onclick="toggleLayer('grid')">Grid</button>
-          <button type="button" class="tool-pill" id="pillBlueprint" onclick="toggleCleanBlueprint()">Blueprint</button>
-          <button type="button" class="tool-pill" id="btnUndo" onclick="undoAction()" title="Batalkan Perubahan Terakhir">↩️ Undo</button>
-          <button type="button" class="tool-pill" id="btnRedo" onclick="redoAction()" title="Ulangi (Ctrl+Y)">↪️ Redo</button>
+          <div class="vw-wrap">
+            <button type="button" class="tool-pill" id="pillView" onclick="toggleViewMenu(event)" title="Tampilan layer">👁 Tampilan ▾</button>
+            <div class="vw-menu" id="viewMenu" onclick="event.stopPropagation()">
+              <button type="button" class="tool-pill active" id="pillDim" onclick="toggleLayer('dim')">Dimensi</button>
+              <button type="button" class="tool-pill active" id="pillElec" onclick="toggleLayer('elec')">Komponen</button>
+              <button type="button" class="tool-pill active" id="pillCog" onclick="toggleLayer('cog')">CoG &amp; Target</button>
+              <button type="button" class="tool-pill active" id="pillOrtho" onclick="toggleLayer('ortho')">📐 Tampak D/S</button>
+              <button type="button" class="tool-pill active" id="pillGrid" onclick="toggleLayer('grid')">Grid</button>
+              <button type="button" class="tool-pill" id="pillBlueprint" onclick="toggleCleanBlueprint()">Blueprint</button>
+            </div>
+          </div>
+          <span class="pill-sep"></span>
+          <button type="button" class="tool-pill ico" id="btnUndo" onclick="undoAction()" title="Undo (Ctrl+Z)">↩️<span class="lbl"> Undo</span></button>
+          <button type="button" class="tool-pill ico" id="btnRedo" onclick="redoAction()" title="Redo (Ctrl+Y)">↪️<span class="lbl"> Redo</span></button>
         </div>
       </div>
 
@@ -849,6 +896,6 @@
 
 <div id="toast">Notifikasi</div>
 
-<script src="js/index.js?v=20261226c"></script>
+<script src="js/index.js?v=20261229b"></script>
 </body>
 </html>

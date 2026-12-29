@@ -6,11 +6,11 @@
 <meta name="theme-color" content="#0B0F19">
 <link rel="icon" href="data:,">
 <title>RoboCAD 3D Viewer — By DmarchX Robotic</title>
-<link rel="stylesheet" href="css/viewer_3d.css?v=20261226c">
+<link rel="stylesheet" href="css/viewer_3d.css?v=20261229b">
 </head>
 <body>
 <input type="file" id="jsonImport3D" accept=".json,.robocad.json" style="display:none" onchange="handleImport3DJson(event)">
-<input type="file" id="custom3DPartInput" accept=".glb,.gltf,.step,.stp" style="display:none" onchange="handleCustom3DPartUpload(event)">
+<input type="file" id="custom3DPartInput" accept=".glb,.gltf,.step,.stp,.stl" style="display:none" onchange="handleCustom3DPartUpload(event)">
 <input type="file" id="calibJsonImportInput" accept=".json" style="display:none" onchange="importCalibrationJSON(event)">
 
 <header>
@@ -358,7 +358,7 @@
           </div>
           <div class="c-row-2">
             <div class="c-field">
-              <label>Unggah Model (.GLB / .STEP)</label>
+              <label>Unggah Model (.GLB / .STEP / .STL)</label>
               <button type="button" class="hdr-btn" style="height:32px;width:100%;justify-content:flex-start;overflow:hidden;" onclick="triggerCustom3DUpload(activeEditSlot)">
                 <span>📁</span>
                 <span id="calibFileNameLabel" style="overflow:hidden;text-overflow:ellipsis;">Pilih File 3D...</span>
@@ -523,6 +523,6 @@
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/exporters/GLTFExporter.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/occt-import-js@0.0.12/dist/occt-import-js.js"></script>
-<script src="js/viewer_3d.js?v=20261226c"></script>
+<script src="js/viewer_3d.js?v=20261229b"></script>
 </body>
 </html>
