@@ -2607,6 +2607,35 @@ function triggerCustom3DUpload(slotKey) {
   $("custom3DPartInput").click();
 }
 
+/* Parser STL (biner & ASCII) -> BufferGeometry datar (tanpa dependensi CDN) */
+function parseSTLToGeometry(buf) {
+  const dv = new DataView(buf);
+  let pos = null;
+  const n = buf.byteLength >= 84 ? dv.getUint32(80, true) : 0;
+  if (buf.byteLength >= 84 && 84 + n * 50 === buf.byteLength) {
+    pos = new Float32Array(n * 9);
+    let o = 84;
+    for (let i = 0; i < n; i++) {
+      o += 12;
+      for (let k = 0; k < 9; k++) { pos[i * 9 + k] = dv.getFloat32(o, true); o += 4; }
+      o += 2;
+    }
+  } else {
+    const txt = new TextDecoder().decode(new Uint8Array(buf));
+    const out = [];
+    const re = /vertex\s+([-+0-9.eE]+)\s+([-+0-9.eE]+)\s+([-+0-9.eE]+)/g;
+    let m;
+    while ((m = re.exec(txt))) out.push(+m[1], +m[2], +m[3]);
+    if (out.length < 9 || out.length % 9) throw new Error("File STL kosong atau rusak.");
+    pos = new Float32Array(out);
+  }
+  for (let i = 0; i < pos.length; i++) if (!Number.isFinite(pos[i])) throw new Error("STL berisi nilai tidak valid.");
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+  g.computeVertexNormals();
+  return g;
+}
+
 async function handleCustom3DPartUpload(event) {
   const file = event.target.files && event.target.files[0];
   const slotKey = activeUploadSlot || activeEditSlot;
@@ -2619,6 +2648,19 @@ async function handleCustom3DPartUpload(event) {
       parseGLTFArrayBuffer(buf, file.name, slotKey, ok => {
         if (ok) showToast(`✅ ${file.name} berhasil dipasang ke ${ASSET_SLOT_LABELS[slotKey]}!`);
       });
+    } else if (ext === "stl") {
+      const g = parseSTLToGeometry(buf);
+      const grp = new THREE.Group();
+      grp.add(new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.45, metalness: 0.45 })));
+      const box = new THREE.Box3().setFromObject(grp);
+      const size = new THREE.Vector3(), center = new THREE.Vector3();
+      box.getSize(size);
+      box.getCenter(center);
+      customPartModels[slotKey] = { name: file.name, template: grp, rawSize: size, rawCenter: center, rawMinY: box.min.y };
+      if (loadedDesign) buildRobot3D(loadedDesign);
+      syncModalTfUI();
+      renderCalibPreview();
+      showToast(`✅ STL ${file.name} dipasang ke ${ASSET_SLOT_LABELS[slotKey]} (${g.attributes.position.count / 3} segitiga).`);
     } else if (ext === "step" || ext === "stp") {
       showToast("⏳ Mengonversi file STEP ke mesh 3D...");
       if (!occtInstancePromise && typeof occtimportjs === "function") {

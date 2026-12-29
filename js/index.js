@@ -71,8 +71,28 @@ function toggleDropdown(menuId, event) {
   closeDropdowns();
   if (!wasOpen) menu.classList.add("open");
 }
-function closeDropdowns() { document.querySelectorAll(".dropdown-menu").forEach(m => m.classList.remove("open")); }
-window.addEventListener("click", closeDropdowns);
+function closeDropdowns() { document.querySelectorAll(".dropdown-menu").forEach(m => m.classList.remove("open")); document.querySelectorAll(".mb-btn.open").forEach(b => b.classList.remove("open")); }
+/* Menu bar gaya Office: klik membuka, lalu geser ke menu lain cukup dengan hover (desktop) */
+function mbSync() {
+  const on = { dim: layers.dim, elec: layers.elec, cog: layers.cog, ortho: layers.ortho, grid: layers.grid, blueprint: layers.cleanBlueprint, snap: osnapOn, objects: !!($("objPanel") && $("objPanel").classList.contains("visible")) };
+  document.querySelectorAll(".mb-menu [data-chk]").forEach(b => b.classList.toggle("on", !!on[b.dataset.chk]));
+}
+function mbOpen(id) {
+  closeDropdowns(); const m = $(id); if (!m) return; const btn = document.querySelector(`.mb-btn[data-menu="${id}"]`);
+  mbSync(); m.classList.add("open"); if (btn) btn.classList.add("open");
+  const r = (btn || m).getBoundingClientRect();
+  m.style.maxHeight = (window.innerHeight - r.bottom - 8) + "px";
+  m.style.left = Math.max(4, Math.min(r.left, window.innerWidth - m.offsetWidth - 4)) + "px"; m.style.top = (r.bottom + 1) + "px";
+}
+function mbToggle(id, ev) { if (ev) ev.stopPropagation(); const m = $(id); if (m && m.classList.contains("open")) closeDropdowns(); else mbOpen(id); }
+document.addEventListener("mouseover", e => { const b = e.target.closest && e.target.closest(".mb-btn"); if (b && !b.classList.contains("open") && document.querySelector(".mb-btn.open")) mbOpen(b.dataset.menu); });
+function menuDeleteSel() {
+  if (objSel && objSel.type) return objDelete(objSel.type, objSel.id);
+  if (typeof selectedWallId !== "undefined" && selectedWallId) return deleteSelectedWall();
+  showToast("Pilih dinding atau pad terlebih dahulu (lewat Browser Objek atau klik di kanvas).");
+}
+window.addEventListener("click", () => { closeDropdowns(); const vm = $("viewMenu"); if (vm) vm.classList.remove("open"); });
+function toggleViewMenu(e) { if (e) e.stopPropagation(); closeDropdowns(); const vm = $("viewMenu"); if (vm) vm.classList.toggle("open"); }
 
 /* ============================================================================
    MOBILE BOTTOM SHEET, HORIZONTAL SUB-TABS & THUMB STEPPERS
@@ -1230,7 +1250,7 @@ function updateGcInfo() {
   parts.push(`tinggi as dari permukaan plat <b>${te.shaftOffsetAboveDeck.toFixed(1)} mm</b>${te.axleElev > 0 ? ` (alami ${te.shaftNatural} + elevasi ${te.axleElev.toFixed(1)})` : ""}`);
   let note = "";
   if (mode !== "auto" && te.wanted > 0 && !sm && !state.motor.onPad) note = "⚠️ Dinamo ini tidak punya dudukan dinding maupun lubang braket plat, sehingga elevasi tidak dipakai.";
-  else if (state.motor.onPad) { const pl = getMezzPads(), p0 = pl[0]; note = p0 ? `✓ Dinamo bertumpu di pad mezanine: ${pl.length} pad${customPads ? " bebas" : ""}, ${padSupportWall() ? "ditopang dinding vertikal setinggi " + p0.spacerLen.toFixed(1) + " mm" : "spacer " + p0.spacerLen.toFixed(1) + " mm (" + p0.spacers.length + " titik" + (customPads ? " pada pad pertama" : " per pad") + ")"}, tebal pad ${p0.thick} mm.` : ""; }
+  else if (state.motor.onPad) { const pl = getMezzPads(), p0 = pl[0]; note = p0 && p0.solid ? `✓ Dinamo bertumpu di pad mezanine: ${pl.length} pad${customPads ? " bebas" : ""} menempel langsung di deck (tebal pad ${p0.thick} mm = elevasi), tanpa spacer/dinding.` : p0 ? `✓ Dinamo bertumpu di pad mezanine: ${pl.length} pad${customPads ? " bebas" : ""}, ${padSupportWall() ? "ditopang dinding vertikal setinggi " + p0.spacerLen.toFixed(1) + " mm" : "spacer " + p0.spacerLen.toFixed(1) + " mm (" + p0.spacers.length + " titik" + (customPads ? " pada pad pertama" : " per pad") + ")"}, tebal pad ${p0.thick} mm.` : ""; }
   else if (mode === "target" && te.wanted <= 0 && te.gcNatural < te.target) note = `GC alami ${Number(te.gcNatural).toFixed(1)} mm sudah lebih kecil dari target ${te.target} mm. Elevasi hanya bisa menurunkan GC.`;
   else if (mode !== "auto" && te.axleElev > 0) note = `✓ Lubang as dan lubang baut braket pada dinding naik ${te.axleElev.toFixed(1)} mm. Tinggi dinding minimal dicek di Check Design.`;
   box.innerHTML = parts.join(" · ") + (note ? "<br>" + note : "");
@@ -2105,7 +2125,10 @@ function getUpperDeckWallSlots(basePoly) {
 /* ===== PAD MEZANINE: dinamo yang bertumpu di plat (N20/GA12) dinaikkan di atas spacer agar plat utama bisa turun (GC kecil) =====
    Satu pad per dinamo. Pola baut dinamo pindah dari deck ke pad; deck hanya berlubang untuk spacer. Pad tidak masuk ke coakan ban. */
 function padSupportWall() { const el = $("padSupport"); return !!(el && el.value === "wall"); }
-function getMezzPadsBase() {
+function getMezzPadsBase() {   // pad mentah + penanda 'solid' (pad menempel di deck, tanpa penyangga)
+  return getMezzPadsRaw().map(pd => { if (Math.abs(pd.spacerLen) < 0.05) { pd.spacerLen = 0; pd.spacers = []; pd.solid = true; } return pd; });
+}
+function getMezzPadsRaw() {
   if (!state || !state.motor || !state.motor.onPad || !geom || !Array.isArray(geom.motorBoxes) || !state.genMotorMounts) return [];
   const el = Number(state.motor.axleElev) || 0, th = Math.max(1, numOrDef("padThick", state.thickness || 3)), margin = Math.max(1, numOrDef("padMargin", 4));
   const nSp = numOrDef("padSpacerN", 2) >= 4 ? 4 : 2, sd = state.spacerHoleDia || 3.2, hd = state.motor.holeD || 1.8;
@@ -2167,13 +2190,30 @@ function getMezzPads() {
   return base;
 }
 function padWallsUnder(pd) { return (verticalWalls || []).filter(w => w.visible !== false && (w.points || []).some((p, i, a) => i < a.length - 1 && lfPtInPoly({ x: (p.x + a[i + 1].x) / 2, y: (p.y + a[i + 1].y) / 2 }, pd.poly))); }
+function padAddLayer() {   // celah penyangga terlalu pendek → tambah lapisan pad setebal celah (pad menempel di deck)
+  const b = getMezzPadsBase(); if (!b.length) return false;
+  const gap = +Math.max(0, b[0].spacerLen).toFixed(2); if (gap <= 0.05) return false;
+  pushUndoSnapshot();
+  const t = +(b[0].thick + gap).toFixed(2), el = $("padThick"); if (el) { if (parseFloat(el.max) < t) el.max = Math.ceil(t); el.value = t; }
+  verticalWalls = (verticalWalls || []).filter(w => !w.padSupport);
+  try { refreshWallSelect(); updateWallStatus(); } catch (e) {}
+  onParamChange();
+  showToast(`➕ Lapisan pad ${gap} mm ditambahkan: tebal pad total ${t} mm (pad ${(t - gap).toFixed(1)} + lapisan ${gap}). Potong 2 lapis lalu rekatkan, atau pakai satu plat ${t} mm.`);
+  return true;
+}
 function cpMakeSupportWalls() {   // satu kali: buat dinding penyangga di bawah tiap pad (selanjutnya dinding biasa, bebas diedit)
   const base = getMezzPadsBase(); if (!base.length) return showToast("Belum ada pad.");
+  const H = base[0].spacerLen;
+  if (base[0].solid) return showToast("Pad sudah menempel langsung di deck (tanpa celah), dinding penyangga tidak diperlukan.");
+  if (H < 3) {
+    if (H > 0 && confirm(`Celah penyangga hanya ${H.toFixed(1)} mm: terlalu pendek untuk dinding.\n\nLebih logis menambah lapisan pad setebal ${H.toFixed(1)} mm (tebal pad total ${(base[0].thick + H).toFixed(1)} mm) sehingga pad menempel di deck tanpa penyangga.\n\nTambahkan lapisan pad sekarang?`)) padAddLayer();
+    else if (H <= 0) showToast("Elevasi lebih kecil dari tebal pad. Naikkan elevasi atau kurangi tebal pad.");
+    return;
+  }
   if (!padSupportWall()) { $("padSupport").value = "wall"; readInputs(); computeGeometry(); }
   pushUndoSnapshot();
   verticalWalls = verticalWalls.filter(w => !w.padSupport);
-  const thick = parseFloat($("wallThickness").value) || 3, clear = parseFloat($("wallClearance").value) || 0.2, H = base[0].spacerLen;
-  if (H < 3) return showToast("Elevasi terlalu kecil untuk dinding penyangga (tinggi " + H.toFixed(1) + " mm).");
+  const thick = parseFloat($("wallThickness").value) || 3, clear = parseFloat($("wallClearance").value) || 0.2;
   const ins = 2.5 + (thick + clear * 2) / 2 + 0.5; let made = 0;
   base.forEach((pd, k) => {
     const bb = chPolyBBox(pd.poly), alongY = (bb.y1 - bb.y0) >= (bb.x1 - bb.x0), lines = [];
@@ -5948,20 +5988,23 @@ function runDesignAudit() {
     }
   }
   if (state.motor && state.motor.onPad) {   // pad mezanine dinamo
-    const pads = getMezzPads(), msgs = [], poly = getChassisPolygon(false); let st = "pass";
+    const pads = getMezzPads(), msgs = [], poly = getChassisPolygon(false), mezzFixes = []; let st = "pass";
     if (!state.genMotorMounts) { msgs.push("Opsi 'lubang baut dinamo' mati sehingga pad dan lubang spacer tidak dibuat."); st = "warn"; }
     pads.forEach(pd => {
-      if (pd.spacerLen < 1) { msgs.push(`${pd.label}: elevasi ${pd.elev.toFixed(1)} mm tidak cukup untuk tebal pad ${pd.thick} mm + spacer (spacer ${pd.spacerLen.toFixed(1)} mm). Kurangi tebal pad atau naikkan elevasi.`); st = "fail"; }
+      const minGap = padSupportWall() ? 3 : 1;
+      if (pd.spacerLen < 0) { msgs.push(`${pd.label}: elevasi ${pd.elev.toFixed(1)} mm lebih kecil dari tebal pad ${pd.thick} mm. Kurangi tebal pad atau naikkan elevasi.`); st = "fail"; }
+      else if (pd.solid) { /* pad menempel di deck: valid */ }
+      else if (pd.spacerLen < minGap) { msgs.push(`${pd.label}: celah penyangga hanya ${pd.spacerLen.toFixed(1)} mm, terlalu pendek untuk ${padSupportWall() ? "dinding" : "spacer"}. Tambahkan lapisan pad setebal ${pd.spacerLen.toFixed(1)} mm (pad menempel di deck).`); if (st !== "fail") st = "warn"; if (!mezzFixes.some(f => f.pad)) mezzFixes.push({ pad: true, label: `Tambah lapisan pad ${pd.spacerLen.toFixed(1)} mm`, fn: () => { padAddLayer(); } }); }
       else if (pd.spacerLen > 25 && st !== "fail") { msgs.push(`${pd.label}: spacer ${pd.spacerLen.toFixed(1)} mm cukup panjang (goyang). Pertimbangkan dinding penyangga.`); st = "warn"; }
       const pc = { x: (pd.x0 + pd.x1) / 2, y: (pd.y0 + pd.y1) / 2 }, inP = q => lfPtInPoly({ x: q.x + (pc.x - q.x) * 0.01, y: q.y + (pc.y - q.y) * 0.01 }, poly);   // titik tepat di tepi coakan: geser sedikit ke dalam
       const edgePts = []; pd.poly.forEach((q, k) => { const q2 = pd.poly[(k + 1) % pd.poly.length]; [0.25, 0.5, 0.75].forEach(t => edgePts.push({ x: q.x + (q2.x - q.x) * t, y: q.y + (q2.y - q.y) * t })); });
       if (!pd.poly.every(inP) || !edgePts.every(inP) || [...pd.spacers, ...pd.holes].some(q => !inP(q))) { msgs.push(`${pd.label}: pad/spacer keluar dari plat sasis.`); st = "fail"; }
       geom.elecBoxes.forEach(eb => { if (eb.deckLevel !== "upper" && pd.spacers.some(sp => sp.x > eb.xMin - 1 && sp.x < eb.xMax + 1 && sp.y > eb.yMin - 1 && sp.y < eb.yMax + 1)) { msgs.push(`${pd.label}: spacer menimpa ${eb.label}.`); if (st !== "fail") st = "warn"; } });
     });
-    const mezzFixes = [];
     if (padSupportWall()) {   // penyangga dinding vertikal
       const L = pads[0] ? pads[0].spacerLen : 0;
       pads.forEach(pd => {
+        if (pd.solid || pd.spacerLen < 3) return;
         const nCut = (pd.cutouts || []).length;
         if (nCut === 0) { msgs.push(`${pd.label}: belum ada dinding penyangga (tinggi dinding harus ${pd.spacerLen.toFixed(1)} mm dan berada di bawah pad). Tekan "Buat Dinding Penyangga".`); st = "fail"; }
         else if (padWallsUnder(pd).filter(w => wallSpansToPad(w)).length < 2) { msgs.push(`${pd.label}: hanya 1 dinding penyangga; tambahkan dinding kedua agar pad kokoh.`); if (st !== "fail") st = "warn"; }
@@ -5983,7 +6026,7 @@ function runDesignAudit() {
         geom.elecBoxes.forEach(eb => { if (eb.deckLevel !== "upper" && lfPtInPoly({ x: eb.cx, y: eb.cy }, pd.poly)) { msgs.push(`${pd.label}: ${eb.label} berada di bawah pad, tingginya harus kurang dari spacer ${pd.spacerLen.toFixed(1)} mm.`); if (st !== "fail") st = "warn"; } });
       });
     }
-    add("mezz", "Pad Mezanine Dinamo", st, msgs.length ? msgs.join(" • ") : (padSupportWall() ? `${pads.length} pad ditopang dinding vertikal (tinggi ${pads[0] ? pads[0].spacerLen.toFixed(1) : 0} mm, ${pads.reduce((a, pd) => a + (pd.cutouts || []).length, 0)} slot tab), tebal pad ${pads[0] ? pads[0].thick : 0} mm, semuanya di dalam plat.` : `${pads.length} pad, spacer ${pads[0] ? pads[0].spacerLen.toFixed(1) : 0} mm × ${pads[0] ? pads[0].spacers.length : 0} per pad, tebal pad ${pads[0] ? pads[0].thick : 0} mm, semuanya di dalam plat.`), mezzFixes);
+    add("mezz", "Pad Mezanine Dinamo", st, msgs.length ? msgs.join(" • ") : (pads.length && pads.every(pd => pd.solid) ? `${pads.length} pad menempel langsung di deck (tebal pad total ${pads[0].thick} mm), tanpa spacer/dinding, semuanya di dalam plat.` : padSupportWall() ? `${pads.length} pad ditopang dinding vertikal (tinggi ${pads[0] ? pads[0].spacerLen.toFixed(1) : 0} mm, ${pads.reduce((a, pd) => a + (pd.cutouts || []).length, 0)} slot tab), tebal pad ${pads[0] ? pads[0].thick : 0} mm, semuanya di dalam plat.` : `${pads.length} pad, spacer ${pads[0] ? pads[0].spacerLen.toFixed(1) : 0} mm × ${pads[0] ? pads[0].spacers.length : 0} per pad, tebal pad ${pads[0] ? pads[0].thick : 0} mm, semuanya di dalam plat.`), mezzFixes);
   }
   { // ground clearance = Ø ban/2 − tinggi as dari permukaan plat − tebal plat
     const gcv = getTireElevationMetrics().groundClearance;
