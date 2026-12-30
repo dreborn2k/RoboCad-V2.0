@@ -11,12 +11,12 @@
 <meta name="apple-mobile-web-app-title" content="RoboCAD">
 <link rel="manifest" href="./manifest.json">
 <title>RoboCAD Design — By DmarchX Robotic</title>
-<link rel="stylesheet" href="css/index.css?v=20261230a">
+<link rel="stylesheet" href="css/index.css?v=20261230c">
 </head>
 <body>
 <input type="file" id="openDesignFileInput" accept=".json,.robocad.json" style="display:none;" onchange="handleFileImport(event)">
 <input type="file" id="importChassisDxfInput" accept=".dxf" style="display:none;" onchange="handleChassisDxfImport(event)">
-<header>
+<header style="position:relative;z-index:60">
   <div class="header-left">
     <div class="brand">
       <span class="brand-badge">CAD</span>
@@ -53,7 +53,7 @@
         </div>
   </div>
 </header>
-<nav class="menubar" id="menuBar">
+<nav class="menubar" id="menuBar" style="z-index:30">
   <div class="mb-item"><button type="button" class="mb-btn" data-menu="mnFile" onclick="mbToggle('mnFile',event)">File</button>
     <div class="dropdown-menu mb-menu" id="mnFile" onclick="event.stopPropagation()">
       <button type="button" class="drop-item" onclick="closeDropdowns();newDesign()"><span class="mi-l">＋ Baru — Desain Kosong</span></button>
@@ -63,11 +63,15 @@
       <button type="button" class="drop-item" onclick="closeDropdowns();openSaveAsModal()"><span class="mi-l">💾 Simpan Sebagai (Lokal / JSON)...</span></button>
       <button type="button" class="drop-item" onclick="closeDropdowns();openCloudModal('save')"><span class="mi-l">☁️ Simpan ke Cloud (Save/)</span></button>
       <button type="button" class="drop-item" onclick="closeDropdowns();openRecoverList()"><span class="mi-l">🕘 Pulihkan Versi Otomatis...</span></button>
+      <button type="button" class="drop-item" onclick="closeDropdowns();openDocInfo()"><span class="mi-l">📝 Info Dokumen &amp; Revisi...</span></button>
+      <button type="button" class="drop-item" onclick="closeDropdowns();openCompare()"><span class="mi-l">⚖️ Bandingkan Desain...</span></button>
     </div></div>
   <div class="mb-item"><button type="button" class="mb-btn" data-menu="mnEdit" onclick="mbToggle('mnEdit',event)">Edit</button>
     <div class="dropdown-menu mb-menu" id="mnEdit" onclick="event.stopPropagation()">
       <button type="button" class="drop-item" onclick="closeDropdowns();undoAction()"><span class="mi-l">↩️ Undo</span><span class="kbd">Ctrl+Z</span></button>
       <button type="button" class="drop-item" onclick="closeDropdowns();redoAction()"><span class="mi-l">↪️ Redo</span><span class="kbd">Ctrl+Y</span></button>
+      <button type="button" class="drop-item" onclick="closeDropdowns();openHistory()"><span class="mi-l">🕘 Riwayat Perubahan...</span></button>
+      <button type="button" class="drop-item" onclick="closeDropdowns();openParamDialog()"><span class="mi-l">ƒ Parameter &amp; Rumus...</span></button>
       <div class="drop-sep"></div>
       <button type="button" class="drop-item" onclick="closeDropdowns();cadTool('select')"><span class="mi-l">↖ Mode Pilih</span><span class="kbd">V</span></button>
       <button type="button" class="drop-item" data-chk="objects" onclick="closeDropdowns();cadTool('objects')"><span class="mi-l">🗂 Browser Objek</span><span class="kbd">O</span></button>
@@ -85,6 +89,10 @@
       <div class="drop-sep"></div>
       <button type="button" class="drop-item" data-chk="snap" onclick="closeDropdowns();cadTool('snap')"><span class="mi-l">🧲 Snap Objek</span><span class="kbd">S</span></button>
       <button type="button" class="drop-item" onclick="closeDropdowns();cadTool('fit')"><span class="mi-l">⤢ Pas Layar</span><span class="kbd">F</span></button>
+      <div class="drop-sep"></div>
+      <button type="button" class="drop-item" onclick="closeDropdowns();toggleTheme()"><span class="mi-l">🌗 Tema Terang / Gelap</span></button>
+      <button type="button" class="drop-item" onclick="closeDropdowns();proToggleUnit()"><span class="mi-l">📏 Satuan Status Bar: mm ⇄ inci</span></button>
+      <button type="button" class="drop-item" onclick="closeDropdowns();window.print()"><span class="mi-l">🖨️ Cetak Tampilan Kanvas</span><span class="kbd">Ctrl+P</span></button>
     </div></div>
   <div class="mb-item"><button type="button" class="mb-btn" data-menu="mnDraw" onclick="mbToggle('mnDraw',event)">Gambar</button>
     <div class="dropdown-menu mb-menu" id="mnDraw" onclick="event.stopPropagation()">
@@ -116,6 +124,8 @@
   <div class="mb-item"><button type="button" class="mb-btn" data-menu="mnHelp" onclick="mbToggle('mnHelp',event)">Bantuan</button>
     <div class="dropdown-menu mb-menu" id="mnHelp" onclick="event.stopPropagation()">
       <button type="button" class="drop-item" onclick="closeDropdowns();openHelpModal()"><span class="mi-l">❓ Panduan &amp; Shortcut</span><span class="kbd">?</span></button>
+      <button type="button" class="drop-item" onclick="closeDropdowns();startTour(0)"><span class="mi-l">🧭 Tur Pengenalan</span></button>
+      <button type="button" class="drop-item" onclick="closeDropdowns();runSelfTest()"><span class="mi-l">🧪 Uji Mandiri (Self-test)</span></button>
       <a href="https://wa.me/628551291055?text=Halo%20DmarchX%20Robotic%2C%20saya%20ingin%20bertanya%20tentang%20RoboCAD%20Design" target="_blank" rel="noopener noreferrer" class="drop-item" style="color:#34d399;">💬 WhatsApp DmarchX</a>
     </div></div>
   <div class="mb-item mb-search"><button type="button" class="mb-btn" onclick="openCommandPalette()" title="Cari perintah (Ctrl+K)">🔍<span class="lbl"> Cari…  Ctrl+K</span></button></div>
@@ -901,6 +911,6 @@
 
 <div id="toast">Notifikasi</div>
 
-<script src="js/index.js?v=20261230a"></script>
+<script src="js/index.js?v=20261230c"></script>
 </body>
 </html>

@@ -195,3 +195,14 @@ Baris menu di bawah header: **File** (Baru/Buka/Simpan), **Edit** (Undo, Redo, M
 - **File ▸ Pulihkan Versi Otomatis**: 6 versi terakhir (dicatat ±tiap 1 menit saat mengedit) di browser.
 - **Produksi ▸ Lembar Gambar Teknik (PDF)**: A4 landscape dengan kotak judul (nama, ukuran, tanggal, revisi, digambar oleh), tampak atas/depan/samping, dan BOM. Pilih Cetak → Simpan sebagai PDF.
 - **PWA**: `manifest.json`, `sw.js`, `icons/`. Bisa "Tambahkan ke layar utama" dan jalan offline. Service worker memakai network-first, jadi versi terbaru selalu diambil saat online.
+- Dropdown "Tampilan" kini diposisikan `fixed` dengan z-index tinggi agar selalu di atas baris menu. Service worker memakai `cache: no-cache` agar CSS/JS selalu divalidasi ulang.
+
+## Paket "Pro 2"
+- **Edit ▸ Parameter & Rumus**: hubungkan parameter dengan rumus (mis. `chassisLength = chassisWidth*1.1`). Ini parametrik tingkat parameter, bukan solver constraint geometri. Rumus tersimpan di file desain.
+- **Properti kontekstual** di Browser Objek (nama, tinggi dinding, kunci, tampil, hapus) dan **pilih banyak** (Ctrl/Shift+klik atau "Mode pilih banyak").
+- **Edit ▸ Riwayat Perubahan**: daftar langkah, klik untuk kembali (Redo tetap tersedia).
+- **File ▸ Info Dokumen & Revisi**: revisi, penggambar, catatan, log revisi; dipakai di Lembar Gambar.
+- **File ▸ Bandingkan Desain**: metrik dan selisih parameter vs versi otomatis/file JSON.
+- **Klik kanan / tekan lama** pada kanvas: menu konteks.
+- **Tampilan ▸ Tema Terang/Gelap**, **Satuan status bar mm⇄inci** (hanya tampilan status bar), **Cetak Tampilan Kanvas**.
+- **Bantuan ▸ Tur Pengenalan** (otomatis sekali untuk pengguna baru) dan **Uji Mandiri**; `tests/run_tests.py` menjalankan uji yang sama lewat Playwright.
