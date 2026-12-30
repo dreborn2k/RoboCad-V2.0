@@ -92,7 +92,11 @@ function menuDeleteSel() {
   showToast("Pilih dinding atau pad terlebih dahulu (lewat Browser Objek atau klik di kanvas).");
 }
 window.addEventListener("click", () => { closeDropdowns(); const vm = $("viewMenu"); if (vm) vm.classList.remove("open"); });
-function toggleViewMenu(e) { if (e) e.stopPropagation(); closeDropdowns(); const vm = $("viewMenu"); if (vm) vm.classList.toggle("open"); }
+function toggleViewMenu(e) {
+  if (e) e.stopPropagation(); closeDropdowns(); const vm = $("viewMenu"); if (!vm) return;
+  const open = !vm.classList.contains("open"); vm.classList.toggle("open", open);
+  if (open) { const r = $("pillView").getBoundingClientRect(); vm.style.position = "fixed"; vm.style.zIndex = "300"; vm.style.top = (r.bottom + 4) + "px"; vm.style.left = "auto"; vm.style.right = Math.max(4, window.innerWidth - r.right) + "px"; if (typeof mbSync === "function") mbSync(); }
+}
 
 /* ============================================================================
    MOBILE BOTTOM SHEET, HORIZONTAL SUB-TABS & THUMB STEPPERS
@@ -6610,18 +6614,14 @@ function openRecoverList() {
 let proStatusRaf = 0, proCursor = null;
 function proStatusRender() {
   const el = $("proStatus"); if (!el) return;
-  const c = proCursor ? `X ${proCursor.x.toFixed(1)}  Y ${proCursor.y.toFixed(1)} mm` : "X –  Y – mm";
+  const u = proUnit === "in" ? 1 / 25.4 : 1, d = proUnit === "in" ? 3 : 1, c = proCursor ? `X ${(proCursor.x * u).toFixed(d)}  Y ${(proCursor.y * u).toFixed(d)} ${proUnit}` : `X –  Y – ${proUnit}`;
   const sv = lastSavedAt ? new Date(lastSavedAt).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" }) : "–";
   el.textContent = `${c} │ ${Math.round((view.zoom || 1) * 100)}% │ ${osnapOn ? "🧲 Snap" : "Snap off"} │ 💾 ${sv}`;
 }
 function proStatusSchedule() { if (proStatusRaf) return; proStatusRaf = requestAnimationFrame(() => { proStatusRaf = 0; proStatusRender(); }); }
 /* ---- Lembar gambar teknik ---- */
 function exportDrawingSheet() {
-  let meta = { rev: "A", by: "DmarchX Robotic" };
-  try { meta = Object.assign(meta, JSON.parse(localStorage.getItem("robocad_sheet_meta") || "{}")); } catch (e) {}
-  const rev = prompt("Nomor revisi untuk kotak judul:", meta.rev); if (rev === null) return;
-  const by = prompt("Digambar oleh:", meta.by); if (by === null) return;
-  meta = { rev: rev || "A", by: by || "-" }; try { localStorage.setItem("robocad_sheet_meta", JSON.stringify(meta)); } catch (e) {}
+  const meta = { rev: designMeta.rev || "A", by: designMeta.by || "DmarchX Robotic", notes: designMeta.notes || "" };   // ubah lewat File ▸ Info Dokumen & Revisi
   const saveL = Object.assign({}, layers), sv = { z: view.zoom, px: view.panX, py: view.panY, ua: view.userAdjusted };
   let img = "", bom = "";
   try {
@@ -6647,6 +6647,7 @@ table.tb{border-top:2px solid #111;border-collapse:collapse;width:100%;font-size
 <tr><td><span class="l">UKURAN SASIS</span>${esc(g)}</td><td><span class="l">SATUAN</span>mm</td></tr>
 <tr><td><span class="l">TANGGAL</span>${new Date().toLocaleDateString("id-ID")}</td><td><span class="l">REVISI</span>${esc(meta.rev)}</td></tr>
 <tr><td><span class="l">DIGAMBAR</span>${esc(meta.by)}</td><td><span class="l">SKALA</span>Sesuai tampilan (lihat dimensi)</td></tr>
+${designMeta.log && designMeta.log.length ? `<tr><td colspan="2"><span class="l">RIWAYAT REVISI</span>${designMeta.log.slice(-4).map(l => esc(l.rev + " · " + l.date + " · " + l.note)).join("<br>")}</td></tr>` : ""}
 <tr><td colspan="2"><span class="l">PERANGKAT LUNAK</span>RoboCAD Design · By DmarchX Robotic</td></tr></table></div>
 <script>window.addEventListener("load",()=>setTimeout(()=>window.print(),400));</script></body></html>`;
   const w = window.open("", "_blank");
@@ -6666,4 +6667,283 @@ window.addEventListener("load", () => {
     if ((e.ctrlKey || e.metaKey) && (e.key === "k" || e.key === "K")) { e.preventDefault(); $("proOverlay") ? closeProOverlay() : openCommandPalette(); }
   });
   if ("serviceWorker" in navigator && location.protocol.startsWith("http")) navigator.serviceWorker.register("./sw.js").catch(() => {});
+});
+
+/* =====================================================================
+   PRO2: parameter & rumus, properti kontekstual, riwayat, info revisi,
+   bandingkan desain, menu klik-kanan/tekan-lama, tema, tur, satuan, self-test
+   ===================================================================== */
+let paramRules = [], designMeta = { rev: "A", by: "", notes: "", log: [] }, objMulti = new Set(), objMultiMode = false, proUnit = "mm";
+try { proUnit = localStorage.getItem("robocad_unit") === "in" ? "in" : "mm"; } catch (e) {}
+const proEsc = t => String(t == null ? "" : t).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+function proFieldLabel(id) { const el = $(id); const f = el && el.closest && el.closest(".field"); const l = f && f.querySelector("label"); return (l ? l.textContent.trim() : id).replace(/\s+/g, " "); }
+function proModal(title, html) {
+  closeProOverlay();
+  const o = document.createElement("div"); o.id = "proOverlay"; o.className = "pro-overlay";
+  o.innerHTML = `<div class="pro-box pro-wide"><div class="pro-title">${title}<button type="button" class="pro-x" onclick="closeProOverlay()">✕</button></div><div class="pro-body" id="proBody">${html}</div></div>`;
+  o.addEventListener("click", e => { if (e.target === o) closeProOverlay(); });
+  document.body.appendChild(o); return o;
+}
+/* ---- wrapper serialisasi / muat / perubahan parameter ---- */
+(function () {
+  const _ser = serializeDesign;
+  serializeDesign = function (n) { const o = _ser(n); o.paramRules = paramRules.map(r => ({ id: r.id, expr: r.expr, off: !!r.off })); o.meta = JSON.parse(JSON.stringify(designMeta)); return o; };
+  const _load = loadDesignPayload;
+  loadDesignPayload = function (p, t, r) {
+    if (p && p.inputs) { paramRules = Array.isArray(p.paramRules) ? p.paramRules.map(x => ({ id: x.id, expr: x.expr, off: !!x.off })) : []; designMeta = Object.assign({ rev: "A", by: "", notes: "", log: [] }, p.meta || {}); }
+    const ok = _load(p, t, r); try { proParamMark(); } catch (e) {} return ok;
+  };
+  const _opc = onParamChange;
+  onParamChange = function () { proApplyRules(); _opc(); proParamMark(); };
+})();
+/* ---- 1. Parameter & rumus ---- */
+const PRO_FN = { min: Math.min, max: Math.max, round: Math.round, abs: Math.abs, sqrt: Math.sqrt, floor: Math.floor, ceil: Math.ceil, PI: Math.PI };
+function proNumFields() { return INPUT_IDS.filter(id => { const el = $(id); return el && el.tagName === "INPUT" && (el.type === "number" || el.type === "text") && el.value !== "" && Number.isFinite(parseFloat(el.value)); }); }
+function proVars() { const v = {}; proNumFields().forEach(id => { v[id] = parseFloat($(id).value); }); return v; }
+function proEval(expr, vars) {
+  if (!/^[0-9a-zA-Z_.+\-*/()%,\s]*$/.test(expr)) throw new Error("karakter tidak diizinkan");
+  (expr.match(/[A-Za-z_][A-Za-z0-9_]*/g) || []).forEach(i => { if (!(i in vars) && !(i in PRO_FN)) throw new Error("variabel tidak dikenal: " + i); });
+  const names = Object.keys(vars).concat(Object.keys(PRO_FN)), vals = Object.values(vars).concat(Object.values(PRO_FN));
+  const r = new Function(...names, '"use strict";return (' + expr + ");")(...vals);
+  if (!Number.isFinite(r)) throw new Error("hasil bukan angka"); return r;
+}
+let proApplying = false;
+function proApplyRules() {
+  if (proApplying || !paramRules.length) return; proApplying = true;
+  try {
+    for (let it = 0; it < 3; it++) {
+      let ch = false;
+      paramRules.forEach(r => {
+        const el = $(r.id); r.err = ""; if (!el || r.off || !r.expr) return;
+        try { const nv = +proEval(r.expr, proVars()).toFixed(2); if (Math.abs((parseFloat(el.value) || 0) - nv) > 0.004) { el.value = nv; ch = true; } }
+        catch (e) { r.err = e.message; }
+      });
+      if (!ch) break;
+    }
+  } finally { proApplying = false; }
+}
+function proParamMark() {
+  document.querySelectorAll(".param-driven").forEach(e => { e.classList.remove("param-driven"); e.removeAttribute("data-rule"); });
+  paramRules.forEach(r => { const el = $(r.id); if (el && !r.off) { el.classList.add("param-driven"); el.title = "Dikendalikan rumus: " + r.expr; } });
+}
+function openParamDialog() {
+  const render = () => {
+    const nf = proNumFields();
+    const rows = paramRules.map((r, i) => `<div class="pr-row"><select onchange="paramRules[${i}].id=this.value;proApplyRules();proParamDlgRefresh()">${nf.map(id => `<option value="${id}"${id === r.id ? " selected" : ""}>${proEsc(proFieldLabel(id))}</option>`).join("")}</select><span>=</span><input type="text" value="${proEsc(r.expr)}" placeholder="mis. chassisWidth*1.1" onchange="paramRules[${i}].expr=this.value.trim();proParamApplyAll()"><label class="pr-on"><input type="checkbox" ${r.off ? "" : "checked"} onchange="paramRules[${i}].off=!this.checked;proParamApplyAll()">aktif</label><button type="button" onclick="paramRules.splice(${i},1);proParamApplyAll()">✕</button>${r.err ? `<div class="pr-err">⚠ ${proEsc(r.err)}</div>` : ""}</div>`).join("") || '<div class="pro-empty">Belum ada rumus.</div>';
+    const vars = nf.slice(0, 80).map(id => `<span class="pr-chip" title="${proEsc(proFieldLabel(id))} = ${$(id).value}" onclick="proParamInsert('${id}')">${id}</span>`).join("");
+    $("proBody").innerHTML = `<div class="pr-help">Hubungkan satu parameter dengan rumus parameter lain. Contoh: <b>Panjang sasis</b> = <code>chassisWidth*1.1</code>. Fungsi: min, max, round, abs, sqrt, floor, ceil. Parameter yang dikendalikan rumus ditandai garis biru dan otomatis dihitung ulang saat parameter sumber berubah.</div><div id="prRows">${rows}</div><div class="pr-act"><button type="button" class="btn" onclick="paramRules.push({id:'${nf.includes("chassisLength") ? "chassisLength" : nf[0]}',expr:''});proParamDlgRefresh()">＋ Tambah rumus</button><button type="button" class="btn" onclick="paramRules.push({id:'chassisLength',expr:'chassisWidth*1.1'});proParamApplyAll()">Contoh</button></div><div class="pr-vars-t">Nama variabel (klik untuk menyisipkan ke rumus terakhir):</div><div class="pr-vars">${vars}</div>`;
+  };
+  window.proParamDlgRefresh = render;
+  window.proParamApplyAll = () => { pushUndoSnapshot(); proApplyRules(); readInputs(); computeGeometry(); renderCAD(); autoSaveLastState(); proParamMark(); render(); };
+  window.proParamInsert = id => { const ins = document.querySelectorAll("#prRows .pr-row > input[type=text]"); const t = ins[ins.length - 1]; if (t) { t.value += (t.value && !/[+\-*/(]\s*$/.test(t.value) ? "*" : "") + id; t.focus(); } };
+  proModal("Parameter &amp; Rumus", ""); render();
+}
+/* ---- 2. Properti kontekstual + pilih banyak ---- */
+(function () {
+  const _os = objSelect;
+  objSelect = function (t, i) {
+    const ev = window.event, mod = ev && (ev.ctrlKey || ev.metaKey || ev.shiftKey);
+    if ((mod || objMultiMode) && (t === "wall" || t === "pad")) {
+      const k = t + ":" + i;
+      if (!objMulti.size && objSel && (objSel.type === "wall" || objSel.type === "pad")) objMulti.add(objSel.type + ":" + objSel.id);
+      if (objMulti.has(k)) objMulti.delete(k); else objMulti.add(k);
+      objSel = { type: t, id: i }; objPanelSig = ""; renderObjPanel(); proPropsRender(); return;
+    }
+    objMulti.clear(); _os(t, i); proPropsRender();
+  };
+  const _ro = renderObjPanel;
+  renderObjPanel = function () { _ro(); proMarkMulti(); };
+})();
+function proMarkMulti() {
+  document.querySelectorAll("#objBody .ob-row").forEach(r => {
+    const m = /objSelect\('(\w+)',\s*'?([^')]+)'?\)/.exec(r.getAttribute("onclick") || ""); r.classList.toggle("sel2", !!(m && objMulti.has(m[1] + ":" + m[2])));
+  });
+}
+function proSelectedItems() {
+  if (objMulti.size > 1) return [...objMulti].map(k => { const [t, ...r] = k.split(":"); return { type: t, id: t === "pad" ? +r.join(":") : r.join(":") }; });
+  return objSel && (objSel.type === "wall" || objSel.type === "pad") ? [objSel] : [];
+}
+function proPropsRender() {
+  let box = $("objProps"); const panel = $("objPanel"); if (!panel) return;
+  if (!box) { box = document.createElement("div"); box.id = "objProps"; box.className = "ob-props"; panel.appendChild(box); }
+  const multi = `<label class="pp-multi"><input type="checkbox" ${objMultiMode ? "checked" : ""} onchange="objMultiMode=this.checked;objMulti.clear();proPropsRender()"> Mode pilih banyak</label>`;
+  let h = "";
+  const items = proSelectedItems();
+  if (items.length > 1) {
+    h = `<div class="pp-t">${items.length} objek dipilih</div><div class="pp-b"><button onclick="proBulk('lock')">🔒 Kunci/Buka</button><button onclick="proBulk('vis')">👁 Tampil/Sembunyi</button><button onclick="proBulk('del')">🗑 Hapus</button></div>`;
+  } else if (objSel && objSel.type === "wall") {
+    const w = (verticalWalls || []).find(x => x.id === objSel.id);
+    if (w) h = `<div class="pp-t">🧱 Dinding</div><div class="pp-f"><label>Nama</label><input type="text" value="${proEsc(w.name || "")}" ${w.locked ? "disabled" : ""} onchange="proPropSet('name',this.value)"></div><div class="pp-f"><label>Tinggi (mm)</label><input type="number" step="0.5" value="${w.height}" ${w.locked || w.padSupport ? "disabled" : ""} onchange="proPropSet('height',this.value)"></div><div class="pp-b"><button onclick="proBulk('lock')">${w.locked ? "🔓 Buka" : "🔒 Kunci"}</button><button onclick="proBulk('vis')">${w.visible === false ? "👁 Tampil" : "🙈 Sembunyi"}</button><button onclick="objEdit('wall','${w.id}')">✏️ Edit</button><button onclick="proBulk('del')">🗑</button></div>`;
+  } else if (objSel && objSel.type === "pad") {
+    const cp = customPads && customPads[objSel.id]; let pd = null; try { pd = getMezzPads()[objSel.id]; } catch (e) {}
+    if (pd) h = `<div class="pp-t">🟪 Pad</div><div class="pp-i">${proEsc(pd.label)} · tebal ${pd.thick} mm · ${pd.solid ? "menempel di deck" : "celah " + pd.spacerLen.toFixed(1) + " mm"}</div>${cp ? `<div class="pp-f"><label>Nama</label><input type="text" value="${proEsc(cp.name || "")}" ${cp.locked ? "disabled" : ""} onchange="proPropSet('name',this.value)"></div><div class="pp-b"><button onclick="proBulk('lock')">${cp.locked ? "🔓 Buka" : "🔒 Kunci"}</button><button onclick="objEdit('pad',${objSel.id})">✏️ Edit</button><button onclick="proBulk('del')">🗑</button></div>` : '<div class="pp-i">Pad otomatis. Jadikan Pad Bebas untuk mengedit.</div>'}`;
+  } else if (objSel && objSel.type === "chassis") {
+    h = `<div class="pp-t">📐 Sasis</div><div class="pp-i">${state.W} × ${state.L} × ${state.thickness} mm · ${$("chassisShape") ? proEsc(($("chassisShape").selectedOptions[0] || {}).textContent || "") : ""}</div>`;
+  } else if (objSel && objSel.type === "motor") {
+    const m = (geom.motorBoxes || [])[objSel.id]; if (m) h = `<div class="pp-t">⚙️ Dinamo ${proEsc(m.id || "")}</div><div class="pp-i">sisi ${m.side || "-"} · panjang ${(m.yMax - m.yMin).toFixed(1)} mm · lebar ${(m.xMax - m.xMin).toFixed(1)} mm</div>`;
+  } else h = "";
+  box.innerHTML = h + multi; proMarkMulti();
+}
+function proPropSet(k, v) {
+  if (!objSel) return; pushUndoSnapshot();
+  if (objSel.type === "wall") { const w = verticalWalls.find(x => x.id === objSel.id); if (!w || w.locked) return; if (k === "name") w.name = String(v).trim().slice(0, 40); else { const n = parseFloat(v); if (!(n >= 3 && n <= 200)) return showToast("Tinggi dinding 3 – 200 mm."); w.height = n; } try { refreshWallSelect(); } catch (e) {} computeGeometry(); }
+  else if (objSel.type === "pad" && customPads && customPads[objSel.id]) customPads[objSel.id].name = String(v).trim().slice(0, 30);
+  autoSaveLastState(); objPanelSig = ""; renderObjPanel(); renderCAD(); proPropsRender();
+}
+function proBulk(op) {
+  const items = proSelectedItems(); if (!items.length) return showToast("Pilih objek dulu.");
+  if (op === "del") {
+    if (items.length > 1 && !confirm(`Hapus ${items.length} objek?`)) return;
+    pushUndoSnapshot(); const pads = items.filter(i => i.type === "pad").sort((a, b) => b.id - a.id), walls = items.filter(i => i.type === "wall");
+    walls.forEach(i => objDelete("wall", i.id)); pads.forEach(i => objDelete("pad", i.id)); objMulti.clear(); objSel = null;
+  } else {
+    items.forEach(i => { if (i.type === "wall") { const w = verticalWalls.find(x => x.id === i.id); if (w) objToggle(op === "lock" ? "lock" : "vis", "wall", i.id); } else if (i.type === "pad" && op === "lock") objToggle("lock", "pad", i.id); });
+  }
+  objPanelSig = ""; renderObjPanel(); renderCAD(); proPropsRender(); autoSaveLastState();
+}
+/* ---- 3. Riwayat perubahan ---- */
+function proSnapLabel(a, b) {
+  try {
+    const A = JSON.parse(a), B = JSON.parse(b);
+    for (const k in (B.inputs || {})) if (String((A.inputs || {})[k]) !== String(B.inputs[k])) return `Ubah ${proFieldLabel(k)}: ${(A.inputs || {})[k]} → ${B.inputs[k]}`;
+    for (const k in B) {
+      if (["inputs", "name", "meta", "paramRules", "savedAt", "version", "app", "cadPolygons", "dxfFreshStart"].includes(k)) continue;
+      const x = JSON.stringify(A[k]), y = JSON.stringify(B[k]);
+      if (x !== y) { if (Array.isArray(A[k]) && Array.isArray(B[k]) && A[k].length !== B[k].length) return `${B[k].length > A[k].length ? "Tambah" : "Hapus"} ${k} (${A[k].length} → ${B[k].length})`; return `Ubah ${k}`; }
+    }
+  } catch (e) {}
+  return "Perubahan";
+}
+function openHistory() {
+  let cur; try { cur = JSON.stringify(serializeDesign(currentProjectName)); } catch (e) { return; }
+  const n = undoStack.length;
+  const rows = [`<div class="pro-row sel"><span>● Kondisi sekarang</span><small>${n} langkah di belakang</small></div>`];
+  for (let i = n - 1; i >= 0; i--) {
+    const next = i === n - 1 ? cur : undoStack[i + 1];
+    rows.push(`<div class="pro-row" onclick="proHistoryJump(${i})"><span>${n - i}. ${proEsc(proSnapLabel(undoStack[i], next))}</span><small>kembali ke sini</small></div>`);
+  }
+  proModal("Riwayat perubahan", n ? `<div class="pro-list">${rows.join("")}</div>` : '<div class="pro-empty">Belum ada perubahan.</div>');
+}
+function proHistoryJump(i) {
+  try {
+    const cur = JSON.stringify(serializeDesign(currentProjectName)), tail = undoStack.slice(i + 1);
+    redoStack.push(cur); for (let k = tail.length - 1; k >= 0; k--) redoStack.push(tail[k]);
+    const target = undoStack[i]; undoStack.length = i;
+    closeProOverlay(); loadDesignPayload(JSON.parse(target), "🕘 Kembali ke langkah terpilih (Redo tersedia).", false);
+  } catch (e) { showToast("⚠️ Gagal: " + e.message); }
+}
+/* ---- 6. Info dokumen & revisi ---- */
+function proNextRev(r) { r = String(r || "A").trim(); if (/^[A-Y]$/i.test(r)) return String.fromCharCode(r.toUpperCase().charCodeAt(0) + 1); if (/^\d+$/.test(r)) return String(+r + 1); return r + "'"; }
+function openDocInfo() {
+  const render = () => {
+    const log = (designMeta.log || []).slice().reverse().map(l => `<tr><td>${proEsc(l.rev)}</td><td>${proEsc(l.date)}</td><td>${proEsc(l.note)}</td></tr>`).join("") || '<tr><td colspan="3" class="pro-empty">Belum ada catatan revisi.</td></tr>';
+    $("proBody").innerHTML = `<div class="pr-help">Data ini tersimpan di file desain dan dicetak pada kotak judul Lembar Gambar.</div><div class="pp-f"><label>Revisi saat ini</label><input id="dmRev" type="text" value="${proEsc(designMeta.rev)}"></div><div class="pp-f"><label>Digambar oleh</label><input id="dmBy" type="text" value="${proEsc(designMeta.by)}" placeholder="Nama / tim"></div><div class="pp-f"><label>Catatan</label><input id="dmNotes" type="text" value="${proEsc(designMeta.notes)}"></div><div class="pr-act"><button type="button" class="btn" onclick="proDocSave()">💾 Simpan info</button><button type="button" class="btn" onclick="proDocNewRev()">＋ Catat revisi baru</button></div><table class="pr-log"><tr><th>Rev</th><th>Tanggal</th><th>Catatan</th></tr>${log}</table>`;
+  };
+  window.proDocSave = () => { designMeta.rev = $("dmRev").value.trim() || "A"; designMeta.by = $("dmBy").value.trim(); designMeta.notes = $("dmNotes").value.trim(); autoSaveLastState(); showToast("💾 Info dokumen disimpan."); };
+  window.proDocNewRev = () => { proDocSave(); const note = prompt("Catatan perubahan untuk revisi ini:", ""); if (note === null) return; designMeta.log = designMeta.log || []; designMeta.log.push({ rev: designMeta.rev, date: new Date().toLocaleDateString("id-ID"), note: note || "-" }); designMeta.rev = proNextRev(designMeta.rev); autoSaveLastState(); render(); };
+  proModal("Info Dokumen &amp; Revisi", ""); render();
+}
+/* ---- 7. Bandingkan desain ---- */
+function proMetrics() { const g = id => ($(id) ? $(id).textContent.trim() : "-"); return { "Ukuran sasis": `${state.W} × ${state.L} × ${state.thickness} mm`, "Kecepatan": g("teleSpeed"), "ΔCoG": g("teleCogY"), "Panjang potong laser": g("teleCutLen"), "Berat": g("teleWeight"), "Dinding vertikal": String((verticalWalls || []).length) }; }
+function openCompare() {
+  let list = []; try { list = JSON.parse(localStorage.getItem(SNAP_KEY) || "[]"); } catch (e) {}
+  const rows = list.map((s, i) => `<div class="pro-row" onclick="proCompareWith(${i})"><span>🕘 ${new Date(s.t).toLocaleString("id-ID")}</span><small>${proEsc(s.name)}</small></div>`).join("");
+  proModal("Bandingkan desain", `<div class="pr-help">Bandingkan desain yang sedang dibuka (A) dengan versi otomatis atau file JSON (B). Desain Anda tidak diubah.</div><div class="pr-act"><button type="button" class="btn" onclick="proCompareFile()">📂 Pilih file desain (.json)...</button></div><div class="pr-vars-t">Atau pilih versi otomatis:</div><div class="pro-list">${rows || '<div class="pro-empty">Belum ada versi otomatis.</div>'}</div>`);
+}
+function proCompareFile() { const inp = document.createElement("input"); inp.type = "file"; inp.accept = ".json"; inp.onchange = () => { const f = inp.files[0]; if (!f) return; const r = new FileReader(); r.onload = e => { try { proCompare(JSON.parse(e.target.result), f.name); } catch (er) { showToast("⚠️ File tidak valid."); } }; r.readAsText(f); }; inp.click(); }
+function proCompareWith(i) { try { const s = JSON.parse(localStorage.getItem(SNAP_KEY) || "[]")[i]; proCompare(JSON.parse(s.data), s.name + " (" + new Date(s.t).toLocaleTimeString("id-ID") + ")"); } catch (e) { showToast("⚠️ Gagal: " + e.message); } }
+function proCompare(B, nameB) {
+  if (!B || !B.inputs) return showToast("⚠️ Bukan file desain RoboCAD.");
+  const A = serializeDesign(currentProjectName), uS = undoStack.slice(), rS = redoStack.slice(), nameA = currentProjectName;
+  let mA, mB;
+  try { mA = proMetrics(); loadDesignPayload(B, null, false); mB = proMetrics(); } finally { loadDesignPayload(A, null, false); undoStack.length = 0; undoStack.push(...uS); redoStack.length = 0; redoStack.push(...rS); autoSaveLastState(); }
+  const diffs = []; Object.keys(B.inputs).forEach(k => { if (String(A.inputs[k]) !== String(B.inputs[k])) diffs.push(`<tr><td>${proEsc(proFieldLabel(k))}</td><td>${proEsc(A.inputs[k])}</td><td>${proEsc(B.inputs[k])}</td></tr>`); });
+  const met = Object.keys(mA).map(k => `<tr${mA[k] !== mB[k] ? ' class="diff"' : ""}><td>${k}</td><td>${proEsc(mA[k])}</td><td>${proEsc(mB[k])}</td></tr>`).join("");
+  proModal("Hasil perbandingan", `<table class="pr-log"><tr><th></th><th>A: ${proEsc(nameA)}</th><th>B: ${proEsc(nameB)}</th></tr>${met}</table><div class="pr-vars-t">${diffs.length} parameter berbeda:</div><table class="pr-log"><tr><th>Parameter</th><th>A</th><th>B</th></tr>${diffs.join("") || '<tr><td colspan="3" class="pro-empty">Semua parameter sama.</td></tr>'}</table>`);
+}
+/* ---- 8. Menu klik-kanan / tekan-lama ---- */
+function proDistSeg(a, b, x, y) { const dx = b.x - a.x, dy = b.y - a.y, l2 = dx * dx + dy * dy; let t = l2 ? ((x - a.x) * dx + (y - a.y) * dy) / l2 : 0; t = Math.max(0, Math.min(1, t)); return Math.hypot(a.x + t * dx - x, a.y + t * dy - y); }
+function proHitObject(wx, wy) {
+  const tol = 7 / (view.zoom || 1);
+  for (const w of verticalWalls || []) { if (w.visible === false || !w.points) continue; for (let i = 0; i < w.points.length - 1; i++) if (proDistSeg(w.points[i], w.points[i + 1], wx, wy) < tol) return { type: "wall", id: w.id }; }
+  let pads = []; try { pads = (state.motor && state.motor.onPad) ? getMezzPads() : []; } catch (e) {}
+  for (let i = 0; i < pads.length; i++) if (pads[i].poly && lfPtInPoly({ x: wx, y: wy }, pads[i].poly)) return { type: "pad", id: i };
+  return null;
+}
+function closeProCtx() { const m = $("proCtx"); if (m) m.remove(); }
+function openProCtx(cx, cy) {
+  closeProCtx(); const cv = $("cadCanvas"), r = cv.getBoundingClientRect(), w = screenToWorld(cx - r.left, cy - r.top);
+  const hit = proHitObject(w.x, w.y); if (hit) { objSelect(hit.type, hit.id); const op = $("objPanel"); if (op) op.classList.add("visible"); }
+  const has = proSelectedItems().length > 0, it = (l, f, dis) => `<button type="button" ${dis ? "disabled" : ""} onclick="closeProCtx();${f}">${l}</button>`;
+  const m = document.createElement("div"); m.id = "proCtx"; m.className = "pro-ctx";
+  m.innerHTML = `<div class="pc-h">${hit ? (hit.type === "wall" ? "🧱 Dinding" : "🟪 Pad") : "Kanvas"}</div>` + it("🗂 Properti", "cadTool('objects');proPropsRender()", false) + it("🔒 Kunci / Buka", "proBulk('lock')", !has) + it("👁 Tampil / Sembunyi", "proBulk('vis')", !has || (objSel && objSel.type === "pad")) + it("🗑 Hapus", "proBulk('del')", !has) + '<div class="pc-s"></div>' + it("↩️ Undo", "undoAction()") + it("↪️ Redo", "redoAction()") + it("⤢ Pas Layar", "cadTool('fit')") + it("📏 Ukur", "cadTool('measure')") + it("🔍 Cari perintah", "openCommandPalette()");
+  document.body.appendChild(m);
+  m.style.left = Math.max(4, Math.min(cx, innerWidth - m.offsetWidth - 4)) + "px"; m.style.top = Math.max(4, Math.min(cy, innerHeight - m.offsetHeight - 4)) + "px";
+}
+/* ---- 11. Tema ---- */
+function proApplyTheme(t) { document.body.classList.toggle("theme-light", t === "light"); try { localStorage.setItem("robocad_theme", t); } catch (e) {} const m = document.querySelector('meta[name="theme-color"]'); if (m) m.content = t === "light" ? "#eef2f7" : "#0B0F19"; }
+function toggleTheme() { const light = !document.body.classList.contains("theme-light"); proApplyTheme(light ? "light" : "dark"); showToast(light ? "☀️ Tema terang (kanvas ikut dibalik)." : "🌙 Tema gelap."); }
+/* ---- 9. Satuan ---- */
+function proToggleUnit() { proUnit = proUnit === "mm" ? "in" : "mm"; try { localStorage.setItem("robocad_unit", proUnit); } catch (e) {} proStatusRender(); showToast(proUnit === "in" ? "Satuan tampilan status bar: inci (desain tetap mm)." : "Satuan tampilan: mm."); }
+/* ---- 12. Tur pengenalan ---- */
+const PRO_TOUR = [
+  { sel: "#menuBar", t: "Baris menu", d: "Semua fitur dikelompokkan di sini: File, Edit, Tampilan, Gambar, Analisis, Produksi. Tekan Ctrl+K (atau 🔍) untuk mencari perintah." },
+  { sel: "#cadDock", t: "Alat gambar", d: "Pilih, gambar sasis, dinding, pad, ukur, snap, dan browser objek. Shortcut: V, C, W, P, M, S, O." },
+  { sel: "#cadCanvas", t: "Kanvas", d: "Klik kanan (atau tekan lama di HP) pada objek untuk menu cepat. Jepit/scroll untuk zoom." },
+  { sel: ".bottom-nav, #mobileNav, .tab-nav", t: "Panel parameter", d: "Tab Sasis, Motor, Daya, dan Layout berisi semua parameter desain. Rumus antar parameter ada di Edit ▸ Parameter & Rumus." },
+  { sel: "#mbProdBtn", t: "Cek lalu produksi", d: "Jalankan Analisis ▸ Check Design, lalu ekspor DXF, Cutting List, atau Lembar Gambar dari menu Produksi." }
+];
+function startTour(i) {
+  i = i || 0; document.querySelectorAll(".tour-hl").forEach(e => e.classList.remove("tour-hl")); closeProOverlay();
+  if (i >= PRO_TOUR.length) { try { localStorage.setItem("robocad_tour_v1", "1"); } catch (e) {} return; }
+  const s = PRO_TOUR[i], el = document.querySelector(s.sel); if (el) el.classList.add("tour-hl");
+  const o = document.createElement("div"); o.id = "proOverlay"; o.className = "pro-overlay tour";
+  o.innerHTML = `<div class="pro-box"><div class="pro-title">Tur ${i + 1}/${PRO_TOUR.length}</div><div class="pro-body"><b>${s.t}</b><p>${s.d}</p><div class="pr-act">${i ? `<button class="btn" onclick="startTour(${i - 1})">◀ Kembali</button>` : ""}<button class="btn" onclick="startTour(${i + 1})">${i === PRO_TOUR.length - 1 ? "Selesai ✓" : "Lanjut ▶"}</button><button class="btn" onclick="startTour(99)">Lewati</button></div></div></div>`;
+  document.body.appendChild(o);
+}
+/* ---- 14. Uji mandiri ---- */
+function runSelfTest(silent) {
+  const out = [], ok = (n, c, d) => out.push({ n, c: !!c, d: d || "" });
+  const bak = { d: JSON.stringify(serializeDesign(currentProjectName)), u: undoStack.slice(), r: redoStack.slice(), last: null, snaps: null, name: currentProjectName };
+  try { bak.last = localStorage.getItem(STORAGE_LAST_KEY); bak.snaps = localStorage.getItem(SNAP_KEY); } catch (e) {}
+  const origDl = triggerDownload; let dl = null; triggerDownload = (b, f) => { dl = { b, f }; };
+  const origToast = showToast; showToast = () => {};
+  try {
+    Object.keys(PRESETS).forEach(k => {
+      try {
+        applyPreset(k); const fin = (geom.motorBoxes || []).every(m => [m.xMin, m.xMax, m.yMin, m.yMax].every(Number.isFinite));
+        ok(`Preset ${k}: geometri`, fin && state.W > 0 && state.L > 0);
+        const au = runDesignAudit(); ok(`Preset ${k}: Check Design`, Array.isArray(au) && au.length > 5, au ? au.length + " item" : "");
+        dl = null; exportDXF(); ok(`Preset ${k}: ekspor DXF`, !!dl && dl.b.size > 1500, dl ? dl.b.size + " byte" : "tidak ada file");
+      } catch (e) { ok(`Preset ${k}`, false, e.message); }
+    });
+    try { applyPreset("soccer_4wd"); const L0 = $("chassisLength").value; pushUndoSnapshot(); $("chassisLength").value = +L0 + 10; readInputs(); computeGeometry(); undoAction(); ok("Undo mengembalikan nilai", $("chassisLength").value === L0, `${L0}`); redoAction(); ok("Redo menerapkan ulang", +$("chassisLength").value === +L0 + 10); } catch (e) { ok("Undo/Redo", false, e.message); }
+    try { applyPreset("soccer_4wd"); const a = JSON.stringify(serializeDesign("x").inputs); loadDesignPayload(JSON.parse(JSON.stringify(serializeDesign("x"))), null, false); ok("Simpan→muat konsisten", a === JSON.stringify(serializeDesign("x").inputs)); } catch (e) { ok("Simpan→muat", false, e.message); }
+    try { const v = proEval("min(chassisWidth, 999)*2", proVars()); ok("Evaluator rumus", Number.isFinite(v)); let bad = false; try { proEval("alert(1)", proVars()); } catch (e) { bad = true; } ok("Rumus menolak fungsi tak dikenal", bad); } catch (e) { ok("Evaluator rumus", false, e.message); }
+  } finally {
+    triggerDownload = origDl; showToast = origToast;
+    undoStack.length = 0; undoStack.push(...bak.u); redoStack.length = 0; redoStack.push(...bak.r);
+    try { loadDesignPayload(JSON.parse(bak.d), null, false); currentProjectName = bak.name; $("projectNameBadge").textContent = bak.name; if (bak.last != null) localStorage.setItem(STORAGE_LAST_KEY, bak.last); if (bak.snaps != null) localStorage.setItem(SNAP_KEY, bak.snaps); } catch (e) {}
+    undoStack.length = 0; undoStack.push(...bak.u); redoStack.length = 0; redoStack.push(...bak.r);
+  }
+  const bad = out.filter(x => !x.c);
+  if (!silent) proModal("Uji Mandiri", `<div class="pr-help">${out.length - bad.length}/${out.length} pengujian lulus. Desain Anda telah dikembalikan seperti semula.</div><table class="pr-log">${out.map(x => `<tr class="${x.c ? "" : "diff"}"><td>${x.c ? "✓" : "✗"}</td><td>${proEsc(x.n)}</td><td>${proEsc(x.d)}</td></tr>`).join("")}</table>`);
+  return { total: out.length, failed: bad.length, results: out };
+}
+/* ---- pasang ---- */
+window.addEventListener("load", () => {
+  try { proApplyTheme(localStorage.getItem("robocad_theme") === "light" ? "light" : "dark"); } catch (e) {}
+  const prod = document.querySelector('.mb-btn[data-menu="mnProd"]'); if (prod) prod.id = "mbProdBtn";
+  const cv = $("cadCanvas");
+  if (cv) {
+    cv.addEventListener("contextmenu", e => { e.preventDefault(); if (typeof cadModeActive === "function" && cadModeActive()) return; openProCtx(e.clientX, e.clientY); });
+    let lp = null;
+    cv.addEventListener("pointerdown", e => { if (e.pointerType !== "touch" || (typeof cadModeActive === "function" && cadModeActive())) return; const x = e.clientX, y = e.clientY; clearTimeout(lp); lp = setTimeout(() => { lp = null; openProCtx(x, y); }, 650); cv._lp = { x, y }; });
+    cv.addEventListener("pointermove", e => { if (lp && cv._lp && Math.hypot(e.clientX - cv._lp.x, e.clientY - cv._lp.y) > 10) { clearTimeout(lp); lp = null; } });
+    ["pointerup", "pointercancel"].forEach(ev => cv.addEventListener(ev, () => { clearTimeout(lp); lp = null; }));
+  }
+  document.addEventListener("click", e => { if (!e.target.closest || !e.target.closest("#proCtx")) closeProCtx(); });
+  document.addEventListener("keydown", e => { if (e.key === "Escape") { closeProCtx(); closeProOverlay(); document.querySelectorAll(".tour-hl").forEach(x => x.classList.remove("tour-hl")); } });
+  proParamMark(); proPropsRender();
+  try { if (!localStorage.getItem("robocad_tour_v1") && !localStorage.getItem(STORAGE_LAST_KEY)) setTimeout(() => startTour(0), 900); } catch (e) {}
 });
