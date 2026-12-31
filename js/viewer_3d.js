@@ -992,7 +992,7 @@ function computeWallCornerJoints3D(walls, defaultCornerJoint = "tslot_corner") {
 
         const trimTabA = tA + halfMiterA - cotTermA;
         const trimSlotB = tB - halfMiterB - cotTermB;
-        const projThickA = Math.max(B.thick, (B.thick + cotTermA * 2) / sinTheta);
+        const projThickA = Math.max(B.thick, B.thick / sinTheta - cotTermA);
 
         endRoles.set(keyA, { role: "tab", trimOffset: trimTabA, mateThick: projThickA, mateClear: B.clear, mode: jMode });
         endRoles.set(keyB, { role: "slot", trimOffset: trimSlotB, mateThick: Math.max(A.thick, (A.thick + cotTermB * 2) / sinTheta), mateClear: A.clear, mode: jMode });

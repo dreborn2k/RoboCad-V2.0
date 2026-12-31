@@ -598,7 +598,7 @@ function computeWallCornerJoints(walls, defaultCornerJoint = "tslot_corner") {
         // Dinding A = TAB (bahu berhenti tepat di dinding dalam B), Dinding B = SLOT (menutup sudut luar penuh)
         const trimTabA = tA + halfMiterA - cotTermA;
         const trimSlotB = tB - halfMiterB - cotTermB;
-        const projThickA = Math.max(B.thick, (B.thick + cotTermA * 2) / sinTheta);
+        const projThickA = Math.max(B.thick, B.thick / sinTheta - cotTermA);
 
         const pairIdx = cornerMarkers.length;   // nomor pasangan sudut (untuk label rakitan #1, #2, ...)
         endRoles.set(keyA, {
