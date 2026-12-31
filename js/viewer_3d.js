@@ -219,9 +219,66 @@ function clearGroup(g) {
   }
 }
 
+
+/* ===== Tepi bersih: buang diagonal triangulasi di bidang datar (termasuk T-junction) ===== */
+function wireCleanSegments(posArr, indexArr, angleDeg) {
+  const P = posArr, tri = [];
+  const vi = indexArr ? (i => indexArr[i]) : (i => i);
+  const nT = Math.floor((indexArr ? indexArr.length : P.length / 3) / 3);
+  const cosT = Math.cos((angleDeg || 25) * Math.PI / 180), Q = 1000;
+  const key = (x, y, z) => Math.round(x * Q) + "," + Math.round(y * Q) + "," + Math.round(z * Q);
+  for (let t = 0; t < nT; t++) {
+    const v = [0, 1, 2].map(k => { const i = vi(t * 3 + k) * 3; return [P[i], P[i + 1], P[i + 2]]; });
+    const e1 = [v[1][0] - v[0][0], v[1][1] - v[0][1], v[1][2] - v[0][2]], e2 = [v[2][0] - v[0][0], v[2][1] - v[0][1], v[2][2] - v[0][2]];
+    let nx = e1[1] * e2[2] - e1[2] * e2[1], ny = e1[2] * e2[0] - e1[0] * e2[2], nz = e1[0] * e2[1] - e1[1] * e2[0];
+    const len = Math.hypot(nx, ny, nz); if (len < 1e-7) continue;           // segitiga degenerate dilewati
+    nx /= len; ny /= len; nz /= len;
+    tri.push({ v, n: [nx, ny, nz], d: nx * v[0][0] + ny * v[0][1] + nz * v[0][2], k: v.map(q => key(q[0], q[1], q[2])) });
+  }
+  const cell = 4, ck = (a, b, c) => a + "|" + b + "|" + c, grid = new Map();
+  tri.forEach((T, id) => {
+    const lo = [0, 1, 2].map(a => Math.min(T.v[0][a], T.v[1][a], T.v[2][a]) - 0.05), hi = [0, 1, 2].map(a => Math.max(T.v[0][a], T.v[1][a], T.v[2][a]) + 0.05);
+    for (let a = Math.floor(lo[0] / cell); a <= Math.floor(hi[0] / cell); a++) for (let b = Math.floor(lo[1] / cell); b <= Math.floor(hi[1] / cell); b++) for (let c = Math.floor(lo[2] / cell); c <= Math.floor(hi[2] / cell); c++) { const k = ck(a, b, c); let l = grid.get(k); if (!l) grid.set(k, l = []); l.push(id); }
+  });
+  const edges = new Map();
+  tri.forEach((T, id) => [[0, 1], [1, 2], [2, 0]].forEach(([a, b]) => {
+    const ka = T.k[a], kb = T.k[b]; if (ka === kb) return;
+    const k = ka < kb ? ka + ">" + kb : kb + ">" + ka; let e = edges.get(k); if (!e) edges.set(k, e = { a: T.v[a], b: T.v[b], t: [] }); e.t.push(id);
+  }));
+  const inTri = (T, p) => {
+    const a = T.v[0], b = T.v[1], c = T.v[2], v0 = [c[0] - a[0], c[1] - a[1], c[2] - a[2]], v1 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], v2 = [p[0] - a[0], p[1] - a[1], p[2] - a[2]];
+    const d00 = v0[0] * v0[0] + v0[1] * v0[1] + v0[2] * v0[2], d01 = v0[0] * v1[0] + v0[1] * v1[1] + v0[2] * v1[2], d02 = v0[0] * v2[0] + v0[1] * v2[1] + v0[2] * v2[2], d11 = v1[0] * v1[0] + v1[1] * v1[1] + v1[2] * v1[2], d12 = v1[0] * v2[0] + v1[1] * v2[1] + v1[2] * v2[2];
+    const den = d00 * d11 - d01 * d01; if (Math.abs(den) < 1e-12) return false;
+    const u = (d11 * d02 - d01 * d12) / den, w = (d00 * d12 - d01 * d02) / den; return u >= -1e-6 && w >= -1e-6 && u + w <= 1 + 1e-6;
+  };
+  const out = [];
+  edges.forEach(e => {
+    const T0 = tri[e.t[0]];
+    if (e.t.length === 2) { const T1 = tri[e.t[1]], dot = T0.n[0] * T1.n[0] + T0.n[1] * T1.n[1] + T0.n[2] * T1.n[2]; if (dot >= cosT) return; }
+    else if (e.t.length === 1) {
+      // tepi tunggal: bila di sebelah luarnya masih ada segitiga koplanar -> hanya T-junction, bukan tepi asli
+      const ex = e.b[0] - e.a[0], ey = e.b[1] - e.a[1], ez = e.b[2] - e.a[2], el = Math.hypot(ex, ey, ez) || 1;
+      let dx = T0.n[1] * ez - T0.n[2] * ey, dy = T0.n[2] * ex - T0.n[0] * ez, dz = T0.n[0] * ey - T0.n[1] * ex; const dl = Math.hypot(dx, dy, dz) || 1; dx /= dl; dy /= dl; dz /= dl;
+      const c = [(T0.v[0][0] + T0.v[1][0] + T0.v[2][0]) / 3, (T0.v[0][1] + T0.v[1][1] + T0.v[2][1]) / 3, (T0.v[0][2] + T0.v[1][2] + T0.v[2][2]) / 3], m = [(e.a[0] + e.b[0]) / 2, (e.a[1] + e.b[1]) / 2, (e.a[2] + e.b[2]) / 2];
+      if ((c[0] - m[0]) * dx + (c[1] - m[1]) * dy + (c[2] - m[2]) * dz > 0) { dx = -dx; dy = -dy; dz = -dz; }   // arahkan keluar dari segitiga
+      const eps = Math.min(0.02, el * 0.25), p = [m[0] + dx * eps, m[1] + dy * eps, m[2] + dz * eps], l = grid.get(ck(Math.floor(p[0] / cell), Math.floor(p[1] / cell), Math.floor(p[2] / cell)));
+      if (l && l.some(id => { if (id === e.t[0]) return false; const T = tri[id]; return T.n[0] * T0.n[0] + T.n[1] * T0.n[1] + T.n[2] * T0.n[2] >= cosT && Math.abs(T.n[0] * p[0] + T.n[1] * p[1] + T.n[2] * p[2] - T.d) < 0.01 && inTri(T, p); })) return;
+    }
+    out.push(e.a[0], e.a[1], e.a[2], e.b[0], e.b[1], e.b[2]);
+  });
+  return new Float32Array(out);
+}
+function wireCleanGeometry(geo, angleDeg) {
+  try {
+    const pos = geo.attributes.position; if (!pos) return new THREE.EdgesGeometry(geo, angleDeg);
+    const arr = wireCleanSegments(pos.array, geo.index ? geo.index.array : null, angleDeg);
+    const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.BufferAttribute(arr, 3)); return g;
+  } catch (e) { return new THREE.EdgesGeometry(geo, angleDeg); }
+}
+
 function addWireframeOverlay(mesh, colorHex = 0x38bdf8, opacity = 0.35) {
   const edges = new THREE.LineSegments(
-    new THREE.EdgesGeometry(mesh.geometry, 25),
+    wireCleanGeometry(mesh.geometry, 25),
     new THREE.LineBasicMaterial({ color: colorHex, transparent: true, opacity })
   );
   edges.position.copy(mesh.position);
@@ -1371,7 +1428,7 @@ function wireApply(mode) {
   const targets = [];
   robotGroup.traverse(o => { if (o.isMesh && o.geometry && o.geometry.attributes && o.geometry.attributes.position && !(o.userData && (o.userData._wireLine || o.userData.noWire))) targets.push(o); });
   targets.forEach(m => {
-    let eg; try { eg = new THREE.EdgesGeometry(m.geometry, WIRE.edgeAngle); } catch (e) { return; }
+    let eg; try { eg = wireCleanGeometry(m.geometry, WIRE.edgeAngle); } catch (e) { return; }
     const line = new THREE.LineSegments(eg, new THREE.LineBasicMaterial({ color: WIRE.color }));
     line.userData._wireLine = true; line.raycast = function () {}; line.renderOrder = 2; line.frustumCulled = false;
     m.userData._wireOrig = m.material;
