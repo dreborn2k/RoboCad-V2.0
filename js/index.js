@@ -712,7 +712,7 @@ function serializeDesign(name) {
           wellLength: geom.wellLength,
           tireElev,
           casters: getCasterBalls(),
-          sim: (() => { try { const S = buildRobotSpecData(); return { speedMs: S.vMs, accel: S.accel, massG: Math.round(S.mass * 1000), mu: S.tire.mu, drivenLoad: S.drivenLoad, thrustN: S.Feff, lf: (state.shape === "lf_tbone" ? { y: getLfMetrics().headFrontY - 3, n: parseInt(state.sensorChannels) || 5, w: parseFloat(state.sensorBarWidth) || 60 } : null), trackMm: 2 * ((geom.wheelCenterXByAxle && geom.wheelCenterXByAxle[0]) || geom.wheelCenterX || 0), is4wd: S.is4wd }; } catch (e) { return null; } })(),
+          sim: (() => { try { const S = buildRobotSpecData(); return { speedMs: S.vMs, accel: S.accel, massG: Math.round(S.mass * 1000), mu: S.tire.mu, yawK: (() => { try { return getInertiaMetrics().kMm; } catch (e) { return 0; } })(), drivenLoad: S.drivenLoad, thrustN: S.Feff, lf: (state.shape === "lf_tbone" ? { y: getLfMetrics().headFrontY - 3, n: parseInt(state.sensorChannels) || 5, w: parseFloat(state.sensorBarWidth) || 60 } : null), trackMm: 2 * ((geom.wheelCenterXByAxle && geom.wheelCenterXByAxle[0]) || geom.wheelCenterX || 0), is4wd: S.is4wd }; } catch (e) { return null; } })(),
           verticalWalls: wallsPayload,
           motorBoxes: geom.motorBoxes.map(mb => ({
             id: mb.id, side: mb.side, ay: mb.ay, flipDir: mb.flipDir || 1, wallShift: mb.wallShift || 0,
@@ -1422,7 +1422,8 @@ function updateTelemetryBar() {
   if (!geom || !geom.speedMs) return;
   $("teleSpeed").textContent = `${geom.speedMs.toFixed(2)} m/s`;
   $("teleCogY").textContent = `${geom.cogDeltaDist.toFixed(1)} mm`;
-  $("teleCutLen").textContent = `${Math.round((state.L + state.W) * 2.4)} mm`;
+  $("teleCutLen").textContent = `${Math.round(getRealCutLength())} mm`;
+  { const rb = $("realCogBox"); if (rb) rb.style.display = state.realCogMode === false ? "none" : ""; }
   $("teleWeight").textContent = `${geom.totalWeight} g`;
   $("realCogBox").innerHTML = `🟡 Current CoG: X = ${geom.cogX.toFixed(1)} mm, Y = ${geom.cogY >= 0 ? "+" : ""}${geom.cogY.toFixed(1)} mm<br>🟢 Target CoG: X = 0.0 mm, Y = ${geom.targetCogY >= 0 ? "+" : ""}${geom.targetCogY.toFixed(1)} mm (Selisih: ${geom.cogDeltaDist.toFixed(1)} mm)`;
   $("tireRecText").innerHTML = `🧮 <b>Rekomendasi Formula:</b> Ø${geom.recTireDia} × ${geom.recTireWidth} mm (Target v = 2.0 m/s @ ${Math.round(state.motorRpm / state.extGearRatio)} RPM)`;
@@ -2964,6 +2965,7 @@ function renderCAD() {
     if (layers.elec) drawElectronics();
     drawCompSnapGuides();
     if (layers.cog) drawCogMarkers();
+    try { drawSumoFeatures(); } catch (e) {}
   }
   if (layers.dim) drawDimensions(isBp);
   if (layers.ortho) drawOrthographicViews(isBp);
@@ -3354,6 +3356,7 @@ function drawElectronics() {
 }
 
 function drawCogMarkers() {
+  if (state.realCogMode === false) return;
   ctx.save();
   ctx.beginPath();
   ctx.arc(0, geom.targetCogY, 4.2, 0, Math.PI * 2);
@@ -5654,6 +5657,10 @@ function exportDXF() {
   addPoly(outer, "CUT_OUTER", 1); inner.forEach(p => addPoly(p, "CUT_INNER", 4));
   holes.forEach(h => lines.push("0","CIRCLE","8","DRILL","62","2","10",h.x.toFixed(3),"20",h.y.toFixed(3),"30","0","40",kerfCircleR(h.d / 2).toFixed(3)));
   addPartLabelDXF(lines, "CH-01", outer, inner, holes);
+  try { const sf = getSumoFeatures(); if (sf) {
+    if (sf.scoop.length) for (let i = 0; i < sf.scoop.length; i++) { const a = sf.scoop[i], b = sf.scoop[(i + 1) % sf.scoop.length]; lines.push("0","LINE","8","SCOOP_REF","62","30","10",a.x.toFixed(3),"20",a.y.toFixed(3),"30","0","11",b.x.toFixed(3),"21",b.y.toFixed(3),"31","0"); }
+    sf.sensors.forEach(s => lines.push("0","CIRCLE","8","TOF_REF","62","3","10",s.x.toFixed(3),"20",s.y.toFixed(3),"30","0","40","2.000"));
+  } } catch (e) {}
   if (state.assyMarks !== false) {
     try {
       const sp = findPartLabelSpot(outer, inner, holes), av = sp ? [{ x: sp.x, y: sp.y, w: 4 * 6 * 0.6 * 2, h: 6 }] : [];
@@ -5953,6 +5960,11 @@ function runDesignAudit() {
   const cogHint = `CoG X ${geom.cogX.toFixed(1)} / Y ${geom.cogY.toFixed(1)} mm vs target Y ${geom.targetCogY.toFixed(1)} mm (selisih ${cd.toFixed(1)} mm).`;
   if (cd <= 6) add("cog", "Titik Berat (CoG)", "pass", cogHint);
   else add("cog", "Titik Berat (CoG)", cd <= 14 ? "warn" : "fail", cogHint + ` Geser baterai (komponen terberat) ke arah ${geom.cogY > geom.targetCogY ? "belakang (Y−)" : "depan (Y+)"} / ${geom.cogX > 0 ? "kiri" : "kanan"}.`);
+  try { const sf = getSumoFeatures(); if (sf) {
+    const ww = sf.bb.x1 - sf.bb.x0, mini = ww <= 100.5;
+    if (mini) add("sumoLimit", "Dimensi Sumo (scoop)", sf.totalLen <= 100.5 && ww <= 100.5 ? "pass" : "warn", `Lebar ${ww.toFixed(1)} mm, panjang sasis+scoop ${sf.totalLen.toFixed(1)} mm (batas Mini Sumo 100×100 mm saat start; abaikan jika scoop dilipat/dilepas).`, sf.totalLen > 100.5 ? ["Kurangi Scoop atau panjang sasis"] : []);
+    else add("sumoLimit", "Dimensi Sumo (scoop)", "pass", `Lebar ${ww.toFixed(1)} mm, panjang sasis+scoop ${sf.totalLen.toFixed(1)} mm.`);
+  } } catch (e) {}
 
   // 4. Kecepatan & ban
   const recGap = Math.abs(state.wheelDia - geom.recTireDia);
@@ -6219,7 +6231,8 @@ function rptN(v, d = 2) { return (Number.isFinite(v) ? v : 0).toFixed(d); }
 
 function buildRobotSpecData() {
   const G = 9.80665, n = geom.axlesY.length * 2, is4wd = geom.axlesY.length === 2;
-  const motor = state.motor, tire = TIRE_DB[state.tireType] || { name: "-", mu: 0.8, density: 0.0011 };
+  const motor = state.motor, tire0 = TIRE_DB[state.tireType] || { name: "-", mu: 0.8, density: 0.0011 }, sf = physSurfaceFactor();
+  const tire = sf === 1 ? tire0 : Object.assign({}, tire0, { mu: +((tire0.mu || 0.8) * sf).toFixed(3), muBase: tire0.mu });   // μ efektif = μ ban × faktor permukaan
   const bat = getBatteryPackSpec(), reg = REG_DB[state.regPreset] || REG_DB.none;
   const D = state.wheelDia, r_m = D / 2000, rpmEff = state.motorRpm / Math.max(0.1, state.extGearRatio);
   const circ = Math.PI * D, vMs = geom.speedMs, vKmh = vMs * 3.6;
@@ -6909,11 +6922,13 @@ function runSelfTest(silent) {
   const origDl = triggerDownload; let dl = null; triggerDownload = (b, f) => { dl = { b, f }; };
   const origToast = showToast; showToast = () => {};
   try {
+    try { applyPreset("soccer_4wd"); const cl = getRealCutLength(), per = getChassisPolygon(false).reduce((t, a, i, A) => t + Math.hypot(A[(i + 1) % A.length].x - a.x, A[(i + 1) % A.length].y - a.y), 0); ok("Panjang potong nyata ≥ keliling sasis", cl >= per - 0.01 && cl < per * 8, Math.round(cl) + " mm"); applyPreset("sumo_10x10"); const sf = getSumoFeatures(); ok("Sumo: scoop & sensor ToF dihitung", sf && sf.sensors.length === (state.sumoSensors || 5) && sf.scoop.length === 4); const dp = dxfParseLoops ? dxfParseLoops("0\nSECTION\n2\nENTITIES\n0\nLWPOLYLINE\n90\n4\n70\n1\n10\n0\n20\n0\n10\n10\n20\n0\n10\n10\n20\n5\n10\n0\n20\n5\n0\nENDSEC\n0\nEOF\n") : null; ok("Parser DXF membaca poligon uji", dp && dp.loops.length === 1 && Math.abs(chPolyArea(dp.loops[0])) === 50); } catch (e) { ok("Tambahan self-test", false, e.message); }
     Object.keys(PRESETS).forEach(k => {
       try {
         applyPreset(k); const fin = (geom.motorBoxes || []).every(m => [m.xMin, m.xMax, m.yMin, m.yMax].every(Number.isFinite));
         ok(`Preset ${k}: geometri`, fin && state.W > 0 && state.L > 0);
         const au = runDesignAudit(); ok(`Preset ${k}: Check Design`, Array.isArray(au) && au.length > 5, au ? au.length + " item" : "");
+        const ph = getInertiaMetrics(), tr = getTractionMetrics(); ok(`Preset ${k}: fisika`, [ph.ISI, ph.kMm, ph.alpha, tr.mu, tr.push].every(Number.isFinite) && ph.ISI > 0, `k=${ph.kMm.toFixed(0)} mm`);
         dl = null; exportDXF(); ok(`Preset ${k}: ekspor DXF`, !!dl && dl.b.size > 1500, dl ? dl.b.size + " byte" : "tidak ada file");
       } catch (e) { ok(`Preset ${k}`, false, e.message); }
     });
@@ -6947,3 +6962,208 @@ window.addEventListener("load", () => {
   proParamMark(); proPropsRender();
   try { if (!localStorage.getItem("robocad_tour_v1") && !localStorage.getItem(STORAGE_LAST_KEY)) setTimeout(() => startTour(0), 900); } catch (e) {}
 });
+
+/* =====================================================================
+   FISIKA: inersia yaw otomatis, gesekan ban-permukaan, batas slip
+   (konsep dari Gazebo Jetty: inersia dari massa, gesekan per permukaan)
+   ===================================================================== */
+const PHYS_SURFACES = {
+  std: { name: "Standar (μ tabel ban)", f: 1 },
+  matte: { name: "Kertas / MDF matte (LF)", f: 1.05 },
+  carpet: { name: "Karpet / felt (lapangan soccer)", f: 0.9 },
+  vinyl: { name: "Banner vinyl glossy (LF)", f: 0.8 },
+  dusty: { name: "Berdebu / kotor", f: 0.7 },
+  acrylic: { name: "Akrilik / kaca licin", f: 0.55 },
+  custom: { name: "Kustom (faktor sendiri)", f: 1 }
+};
+let physSurface = "std", physMuScale = 1;
+function physSurfaceFactor() { const s = PHYS_SURFACES[physSurface] || PHYS_SURFACES.std; return physSurface === "custom" ? Math.max(0.2, Math.min(2, physMuScale || 1)) : s.f; }
+(function () {
+  const _ser = serializeDesign;
+  serializeDesign = function (n) { const o = _ser(n); o.physics = { surface: physSurface, muScale: physMuScale }; return o; };
+  const _load = loadDesignPayload;
+  loadDesignPayload = function (p, t, r) { if (p && p.inputs) { const ph = p.physics || {}; physSurface = PHYS_SURFACES[ph.surface] ? ph.surface : "std"; physMuScale = Number.isFinite(+ph.muScale) ? +ph.muScale : 1; } return _load(p, t, r); };
+})();
+function getInertiaMetrics() {
+  const S = buildRobotSpecData(), items = [];
+  const add = (n, m, x, y, w, l) => { if (m > 0 && Number.isFinite(x) && Number.isFinite(y)) items.push({ n, m, x, y, w: w || 0, l: l || 0 }); };
+  add("Plat sasis", geom.plateWeight || 0, 0, 0, state.W, state.L);
+  const wxs = (geom.wheelCenterXByAxle && geom.wheelCenterXByAxle.length ? geom.wheelCenterXByAxle : [geom.wheelCenterX]);
+  (geom.axlesY || []).forEach((ay, i) => { const wx = Math.abs(wxs[i] != null ? wxs[i] : (wxs[0] || 0)); [-1, 1].forEach(sg => add("Roda", S.wheelW1, sg * wx, ay, state.wheelWidth, state.wheelDia)); });
+  (geom.motorBoxes || []).forEach(m => add("Dinamo " + (m.id || ""), state.motor.weight || 0, (m.xMin + m.xMax) / 2, (m.yMin + m.yMax) / 2, m.xMax - m.xMin, m.yMax - m.yMin));
+  (geom.elecBoxes || []).forEach(e => add(e.label || e.key, e.weight || 0, e.cx, e.cy, e.w, e.l));
+  const sumM = items.reduce((a, b) => a + b.m, 0), rest = Math.max(0, (geom.totalWeight || 0) - sumM);
+  if (rest > 0) add("Lain-lain (baut, kabel, dll.)", rest, 0, 0, 0, 0);
+  const M = items.reduce((a, b) => a + b.m, 0) || 1;
+  const xc = items.reduce((a, b) => a + b.m * b.x, 0) / M, yc = items.reduce((a, b) => a + b.m * b.y, 0) / M;
+  items.forEach(i => { i.I = i.m * ((i.x - xc) ** 2 + (i.y - yc) ** 2) + i.m * (i.w * i.w + i.l * i.l) / 12; });
+  const Imm = items.reduce((a, b) => a + b.I, 0), kMm = Math.sqrt(Imm / M);
+  const kIdeal = Math.sqrt((state.W * state.W + state.L * state.L) / 12);
+  const wxMax = Math.max(1, ...wxs.map(v => Math.abs(v || 0))), track = 2 * wxMax, kM = kMm / 1000;
+  const alpha = S.accel * (track / 1000) / (2 * kM * kM);          // rad/s²: a_roda · track / (2k²)
+  const t180 = alpha > 0 ? 2 * Math.sqrt(Math.PI / alpha) : Infinity;
+  return { items, M, xc, yc, Imm, ISI: Imm * 1e-9, kMm, kIdeal, kRatio: kMm / Math.max(1, kIdeal), track, alpha, t180, S };
+}
+function getTractionMetrics() {
+  const S = buildRobotSpecData(), G = S.G, mu = S.tire.mu || 0.8, tireMu = S.tire.muBase || mu;
+  const slipRatio = S.Fmotor / Math.max(1e-6, S.Ftrac);
+  const climb = Math.atan(mu * S.drivenLoad) * 180 / Math.PI;
+  const vCorner = R => Math.sqrt(mu * G * R / 1000) ;   // m/s
+  return { S, mu, tireMu, factor: physSurfaceFactor(), slipRatio, climb, vc100: vCorner(100), vc200: vCorner(200), push: S.Feff, pushKgf: S.Feff / G, limit: S.limit };
+}
+function openPhysicsDialog() {
+  const render = () => {
+    let I, T; try { I = getInertiaMetrics(); T = getTractionMetrics(); } catch (e) { $("proBody").innerHTML = '<div class="pro-empty">Data belum siap: ' + proEsc(e.message) + "</div>"; return; }
+    const f = (v, d) => Number.isFinite(v) ? v.toFixed(d) : "–";
+    const rows = I.items.slice().sort((a, b) => b.I - a.I).slice(0, 8).map(i => `<tr><td>${proEsc(i.n)}</td><td>${f(i.m, 0)} g</td><td>${f(Math.hypot(i.x - I.xc, i.y - I.yc), 0)} mm</td><td>${f(100 * i.I / I.Imm, 0)}%</td></tr>`).join("");
+    const sOpt = Object.keys(PHYS_SURFACES).map(k => `<option value="${k}"${k === physSurface ? " selected" : ""}>${PHYS_SURFACES[k].name}${k !== "custom" ? " (×" + PHYS_SURFACES[k].f + ")" : ""}</option>`).join("");
+    const warn = T.slipRatio > 1.6 ? `<div class="pr-help">Torsi stall dinamo ${f(T.slipRatio, 1)}× batas gesekan (umum terjadi): ban slip bila PWM penuh dari diam. Pakai soft-start PWM atau ban lebih lengket. Gaya dorong efektif sudah dibatasi gesekan.</div>` : (T.slipRatio > 1 ? `<div class="pr-help">Torsi sedikit melebihi batas gesekan: slip bisa terjadi pada start penuh.</div>` : `<div class="pr-help">Traksi cukup: gaya dorong dibatasi torsi dinamo.</div>`);
+    $("proBody").innerHTML = `<div class="pr-help">Estimasi untuk perbandingan desain. Koefisien gesek permukaan adalah perkiraan; kalibrasi dengan uji tarik (timbangan pegas) bila perlu.</div>
+<div class="pp-t">🔄 Inersia yaw (massa otomatis dari komponen)</div>
+<table class="pr-log"><tr><td>Massa total</td><td>${f(I.M, 0)} g</td><td>Momen inersia I<sub>zz</sub></td><td>${f(I.ISI * 1e4, 3)} ×10⁻⁴ kg·m²</td></tr>
+<tr><td>Radius girasi k</td><td>${f(I.kMm, 1)} mm</td><td>Plat seragam (acuan)</td><td>${f(I.kIdeal, 1)} mm (${f(I.kRatio, 2)}×)</td></tr>
+<tr><td>Percepatan sudut maks.</td><td>${f(I.alpha, 0)} rad/s²</td><td>Waktu putar di tempat 180°</td><td>${f(I.t180 * 1000, 0)} ms</td></tr></table>
+<table class="pr-log"><tr><th>Penyumbang terbesar</th><th>Massa</th><th>Jarak ke pusat</th><th>Porsi I</th></tr>${rows}</table>
+${I.kRatio > 1.25 ? '<div class="pr-err">⚠ Massa terkonsentrasi jauh dari pusat (k lebih dari 1,25× plat seragam): respons belok lambat dan cenderung overshoot. Dekatkan komponen berat ke sumbu tengah.</div>' : ""}
+<div class="pp-t" style="margin-top:12px">🛞 Gesekan &amp; batas slip</div>
+<div class="pp-f"><label>Permukaan</label><select id="physSurf" onchange="physSurface=this.value;proPhysApply()">${sOpt}</select></div>
+<div class="pp-f" id="physCustomRow" style="display:${physSurface === "custom" ? "flex" : "none"}"><label>Faktor μ</label><input type="number" step="0.05" min="0.2" max="2" value="${physMuScale}" onchange="physMuScale=parseFloat(this.value)||1;proPhysApply()"></div>
+<table class="pr-log"><tr><td>μ ban (tabel)</td><td>${f(T.tireMu, 2)}</td><td>μ efektif</td><td>${f(T.mu, 2)}</td></tr>
+<tr><td>Gaya dinamo (total)</td><td>${f(I.S.Fmotor, 2)} N</td><td>Batas gesekan</td><td>${f(I.S.Ftrac, 2)} N</td></tr>
+<tr><td>Gaya dorong efektif</td><td>${f(T.push, 2)} N (${f(T.pushKgf, 2)} kgf)</td><td>Dibatasi oleh</td><td>${proEsc(T.limit)}</td></tr>
+<tr><td>Percepatan maks.</td><td>${f(I.S.accel, 2)} m/s²</td><td>Tanjakan maks.</td><td>${f(T.climb, 0)}°</td></tr>
+<tr><td>Kecepatan tikungan R=100 mm</td><td>${f(T.vc100, 2)} m/s</td><td>R=200 mm</td><td>${f(T.vc200, 2)} m/s</td></tr></table>${warn}
+<div class="pr-help" style="margin-top:8px">Simulator 3D memakai μ efektif dan batas percepatan sudut dari inersia ini. Noise &amp; latensi sensor LF diatur di panel "Auto Line Follower" pada viewer 3D.</div>`;
+  };
+  window.proPhysApply = () => { pushUndoSnapshot(); readInputs(); computeGeometry(); renderCAD(); autoSaveLastState(); render(); };
+  proModal("Analisis Fisika", ""); render();
+}
+(function () {
+  const _rda = runDesignAudit;
+  runDesignAudit = function () {
+    const R = _rda();
+    try {
+      const I = getInertiaMetrics(), T = getTractionMetrics(), f = (v, d) => v.toFixed(d);
+      const ist = I.kRatio > 1.25 ? "warn" : "pass";
+      R.push({ id: "inertia", title: "Inersia Yaw & Distribusi Massa", status: ist, desc: `Massa ${f(I.M, 0)} g, I<sub>zz</sub> = ${f(I.ISI * 1e4, 2)}×10⁻⁴ kg·m², radius girasi ${f(I.kMm, 1)} mm (${f(I.kRatio, 2)}× plat seragam), putar 180° ≈ ${f(I.t180 * 1000, 0)} ms.` + (ist === "warn" ? " Massa terkonsentrasi jauh dari pusat: respons belok lambat dan cenderung overshoot." : ""), fixes: [] });
+      const role = state.robotRole || ($("robotRole") ? $("robotRole").value : "");
+      const tst = (T.mu < 0.6 || T.S.drivenLoad < 0.35) ? "warn" : "pass";
+      R.push({ id: "traction", title: "Traksi & Batas Slip", status: tst, desc: `μ efektif ${f(T.mu, 2)}${T.factor !== 1 ? " (ban " + f(T.tireMu, 2) + " × permukaan " + f(T.factor, 2) + ")" : ""}; gaya dinamo ${f(T.S.Fmotor, 2)} N vs batas gesekan ${f(T.S.Ftrac, 2)} N; dorong efektif ${f(T.push, 2)} N (${f(T.pushKgf, 2)} kgf), dibatasi ${T.limit}.` + (tst === "warn" ? " Gesekan efektif rendah atau beban roda penggerak kecil: ban mudah slip. Pakai ban lebih lengket, permukaan lebih kasar, atau geser beban ke roda penggerak." : (T.slipRatio > 1.6 ? " Torsi stall melebihi batas gesekan (normal): pakai soft-start PWM agar tidak slip saat start." : "")), fixes: [] });
+    } catch (e) { /* data belum siap */ }
+    return R;
+  };
+})();
+
+/* =====================================================================
+   Impor kontur sasis dari DXF (LWPOLYLINE / POLYLINE / LINE / ARC) → Sasis Bebas
+   ===================================================================== */
+function dxfParseLoops(text) {
+  const L = text.replace(/\r/g, "").split("\n"), T = [];
+  for (let i = 0; i + 1 < L.length; i += 2) T.push([parseInt(L[i].trim(), 10), L[i + 1].trim()]);
+  let unitScale = 1;
+  for (let i = 0; i < T.length - 3; i++) if (T[i][0] === 9 && T[i][1] === "$INSUNITS") { const u = parseInt(T[i + 1][1], 10); unitScale = u === 1 ? 25.4 : u === 2 ? 304.8 : u === 5 ? 10 : u === 6 ? 1000 : 1; break; }
+  const segs = [], loops = [], arcPts = (cx, cy, r, a0, a1, n) => { const pts = []; let d = a1 - a0; if (d <= 0) d += 2 * Math.PI; for (let k = 0; k <= n; k++) { const a = a0 + d * k / n; pts.push({ x: cx + r * Math.cos(a), y: cy + r * Math.sin(a) }); } return pts; };
+  const bulgeArc = (p, q, b) => {
+    if (Math.abs(b) < 1e-9) return [];
+    const dx = q.x - p.x, dy = q.y - p.y, c = Math.hypot(dx, dy); if (c < 1e-9) return [];
+    const th = 4 * Math.atan(b), r = c / (2 * Math.sin(Math.abs(th) / 2)), mx = (p.x + q.x) / 2, my = (p.y + q.y) / 2, h = r * Math.cos(th / 2), sg = b > 0 ? 1 : -1;
+    const cx = mx - sg * h * dy / c, cy = my + sg * h * dx / c, a0 = Math.atan2(p.y - cy, p.x - cx), n = Math.max(2, Math.ceil(Math.abs(th) / (Math.PI / 36))), out = [];
+    for (let k = 1; k < n; k++) { const a = a0 + th * k / n; out.push({ x: cx + r * Math.cos(a), y: cy + r * Math.sin(a) }); }
+    return out;
+  };
+  const finishPoly = (pts, bul, closed) => {
+    const out = [];
+    for (let i = 0; i < pts.length; i++) { out.push(pts[i]); const j = i + 1 < pts.length ? i + 1 : (closed ? 0 : -1); if (j >= 0 && bul[i]) bulgeArc(pts[i], pts[j], bul[i]).forEach(q => out.push(q)); }
+    if (closed) loops.push(out); else for (let i = 0; i + 1 < out.length; i++) segs.push([out[i], out[i + 1]]);
+  };
+  let i = 0;
+  while (i < T.length) {
+    if (T[i][0] === 0 && T[i][1] === "LWPOLYLINE") {
+      let flag = 0, pts = [], bul = [], k = i + 1;
+      while (k < T.length && T[k][0] !== 0) { const [c, v] = T[k]; if (c === 70) flag = parseInt(v, 10); else if (c === 10) { pts.push({ x: parseFloat(v), y: 0 }); bul.push(0); } else if (c === 20 && pts.length) pts[pts.length - 1].y = parseFloat(v); else if (c === 42 && pts.length) bul[pts.length - 1] = parseFloat(v); k++; }
+      finishPoly(pts, bul, !!(flag & 1)); i = k; continue;
+    }
+    if (T[i][0] === 0 && T[i][1] === "POLYLINE") {
+      let flag = 0, k = i + 1, pts = [], bul = [];
+      while (k < T.length && !(T[k][0] === 0 && T[k][1] !== "VERTEX")) { if (T[k][0] === 70 && !pts.length && T[k - 1] && T[k - 1][0] !== 0) { if (!pts.length && !(T[k][0] === 70 && pts.length)) flag = parseInt(T[k][1], 10); } if (T[k][0] === 0 && T[k][1] === "VERTEX") { let x = 0, y = 0, b = 0; k++; while (k < T.length && T[k][0] !== 0) { if (T[k][0] === 10) x = parseFloat(T[k][1]); else if (T[k][0] === 20) y = parseFloat(T[k][1]); else if (T[k][0] === 42) b = parseFloat(T[k][1]); k++; } pts.push({ x, y }); bul.push(b); continue; } k++; }
+      finishPoly(pts, bul, !!(flag & 1)); i = k; continue;
+    }
+    if (T[i][0] === 0 && (T[i][1] === "LINE" || T[i][1] === "ARC")) {
+      const type = T[i][1], o = {}; let k = i + 1;
+      while (k < T.length && T[k][0] !== 0) { o[T[k][0]] = parseFloat(T[k][1]); k++; }
+      if (type === "LINE") segs.push([{ x: o[10], y: o[20] }, { x: o[11], y: o[21] }]);
+      else { let d = (o[51] - o[50]) * Math.PI / 180; if (d <= 0) d += 2 * Math.PI; const n = Math.max(2, Math.ceil(d / (Math.PI / 36))), pts = arcPts(o[10], o[20], o[40], o[50] * Math.PI / 180, o[51] * Math.PI / 180, n); for (let q = 0; q + 1 < pts.length; q++) segs.push([pts[q], pts[q + 1]]); }
+      i = k; continue;
+    }
+    i++;
+  }
+  // rangkai LINE/ARC yang ujungnya bersambung menjadi loop tertutup
+  const tol = 0.05, near = (a, b) => Math.hypot(a.x - b.x, a.y - b.y) < tol, used = new Array(segs.length).fill(false);
+  for (let s = 0; s < segs.length; s++) {
+    if (used[s]) continue; used[s] = true; let chain = [segs[s][0], segs[s][1]], grew = true;
+    while (grew) {
+      grew = false;
+      for (let q = 0; q < segs.length; q++) {
+        if (used[q]) continue; const [a, b] = segs[q], end = chain[chain.length - 1], st = chain[0];
+        if (near(a, end)) { chain.push(b); used[q] = grew = true; } else if (near(b, end)) { chain.push(a); used[q] = grew = true; } else if (near(b, st)) { chain.unshift(a); used[q] = grew = true; } else if (near(a, st)) { chain.unshift(b); used[q] = grew = true; }
+      }
+    }
+    if (chain.length > 3 && near(chain[0], chain[chain.length - 1])) { chain.pop(); loops.push(chain); }
+  }
+  return { loops: loops.map(l => l.map(p => ({ x: p.x * unitScale, y: p.y * unitScale }))).filter(l => l.length >= 3 && l.every(p => Number.isFinite(p.x) && Number.isFinite(p.y))), unitScale };
+}
+function handleChassisDxfImport(event) {
+  const file = event.target.files && event.target.files[0]; if (!file) return;
+  const r = new FileReader();
+  r.onload = e => {
+    try {
+      const { loops, unitScale } = dxfParseLoops(String(e.target.result));
+      if (!loops.length) return showToast("⚠️ Tidak ada kontur tertutup (LWPOLYLINE/POLYLINE/LINE/ARC) di file DXF.");
+      loops.sort((a, b) => Math.abs(chPolyArea(b)) - Math.abs(chPolyArea(a)));
+      let poly = chCleanPoly(loops[0]); if (chPolyArea(poly) < 0) poly = poly.slice().reverse();
+      if (poly.length < 3 || Math.abs(chPolyArea(poly)) < 100) return showToast("⚠️ Kontur terlalu kecil.");
+      if (lfPolySelfIntersects(poly)) return showToast("⚠️ Kontur terluar saling bersilangan; rapikan di CAD asal.");
+      const bb = chPolyBBox(poly), cx = (bb.x0 + bb.x1) / 2, cy = (bb.y0 + bb.y1) / 2;
+      poly = poly.map(p => ({ x: +(p.x - cx).toFixed(3), y: +(p.y - cy).toFixed(3) }));
+      pushUndoSnapshot(); customChassisPoly = poly; chSelPt = 0; chBlank = false; $("chassisShape").value = "custom"; chCommit(true); fitView(true);
+      showToast(`📥 Kontur sasis diimpor: ${poly.length} titik, ${(bb.x1 - bb.x0).toFixed(1)} × ${(bb.y1 - bb.y0).toFixed(1)} mm${unitScale !== 1 ? " (satuan dikonversi)" : ""}; ${loops.length - 1} kontur lain diabaikan (dianggap lubang).`);
+    } catch (err) { showToast("⚠️ Gagal membaca DXF: " + err.message); }
+    event.target.value = "";
+  };
+  r.readAsText(file);
+}
+
+
+/* ===== Panjang potong nyata (dari geometri yang sama dengan DXF) ===== */
+function getRealCutLength() {
+  try {
+    const per = p => { let t = 0; for (let i = 0; i < p.length; i++) { const a = p[i], b = p[(i + 1) % p.length]; t += Math.hypot(b.x - a.x, b.y - a.y); } return t; };
+    let t = per(getChassisPolygon(false));
+    [...getWeightReductionPolygons(), ...getZipTiePolygons()].forEach(p => { t += per(p); });
+    getAllDrillHoles().forEach(h => { t += Math.PI * h.d; });
+    return t;
+  } catch (e) { return 0; }
+}
+
+/* ===== Sumo: scoop (pisau depan) + sensor ToF ===== */
+function getSumoFeatures() {
+  if (state.role !== "sumo") return null;
+  let poly; try { poly = getChassisPolygon(false); } catch (e) { return null; }
+  if (!poly || poly.length < 3) return null;
+  const bb = chPolyBBox(poly), sl = Math.max(0, state.scoopLength || 0), n = state.sumoSensors || 5, ang = state.sumoSideAngle || 35;
+  const yF = bb.y1, w = bb.x1 - bb.x0, tipHalf = Math.max(2, w * 0.35);
+  // scoop: trapesium di depan sasis (titik pangkal selebar sasis, ujung menyempit)
+  const scoop = sl > 0 ? [{ x: bb.x0, y: yF }, { x: bb.x1, y: yF }, { x: tipHalf, y: yF + sl }, { x: -tipHalf, y: yF + sl }] : [];
+  // sensor ToF: posisi di tepi depan, arah (derajat dari sumbu depan)
+  const dirs = n === 2 ? [-ang, ang] : n === 3 ? [-ang, 0, ang] : [-ang * 2, -ang, 0, ang, ang * 2];
+  const mx = Math.max(1, ...dirs.map(Math.abs));
+  const sensors = dirs.map(a => ({ x: +(a / mx * (w / 2 - 8)).toFixed(2), y: yF - 2, a }));
+  return { scoop, sensors, yF, bb, totalLen: (bb.y1 - bb.y0) + sl };
+}
+function drawSumoFeatures() {
+  const f = getSumoFeatures(); if (!f) return;
+  ctx.save(); ctx.lineWidth = 1 / view.zoom;
+  if (f.scoop.length) { ctx.setLineDash([3 / view.zoom, 2 / view.zoom]); ctx.strokeStyle = "#f59e0b"; ctx.beginPath(); f.scoop.forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)); ctx.closePath(); ctx.stroke(); ctx.setLineDash([]); }
+  f.sensors.forEach(s => { ctx.strokeStyle = "#22d3ee"; ctx.beginPath(); ctx.arc(s.x, s.y, 2, 0, Math.PI * 2); ctx.stroke(); const r = 12, rad = s.a * Math.PI / 180; ctx.beginPath(); ctx.moveTo(s.x, s.y); ctx.lineTo(s.x + Math.sin(rad) * r, s.y + Math.cos(rad) * r); ctx.stroke(); });
+  ctx.restore();
+}

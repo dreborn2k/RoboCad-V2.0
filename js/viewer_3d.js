@@ -2875,6 +2875,7 @@ function simCfg() {
   SIM.vmax = Math.max(100, (parseFloat(sm.speedMs) || 1.0) * 1000);
   SIM.acc = Math.max(400, Math.min(20000, (parseFloat(sm.accel) || 3) * 1000));
   SIM.mu = Math.max(0.2, parseFloat(sm.mu) || 0.8);
+  SIM.yawK = Math.max(0, parseFloat(sm.yawK) || 0);                           // radius girasi (mm) dari inersia yaw desain
   SIM.load = Math.max(0.2, Math.min(1, parseFloat(sm.drivenLoad) || 1));
   SIM.brakeAcc = Math.max(SIM.acc, SIM.mu * 9810 * SIM.load);                 // pengereman dibatasi traksi ban
   SIM.role = inp.robotRole || "soccer";
@@ -2887,6 +2888,23 @@ function simCfg() {
   SIM.sensZ = -(lf && Number.isFinite(parseFloat(lf.y)) ? parseFloat(lf.y) : SIM.hl + 40);   // y CAD sensor depan → z lokal = −y
 }
 // Langkah kecepatan satu roda (model dinamo DC, dibatasi traksi ban) — dipakai pemain dan lawan
+// Batas percepatan sudut dari inersia yaw: α = a·track/(2k²) (a dibatasi traksi). Aktif bila radius girasi diketahui.
+function simYawOn() { const el = document.getElementById("simYawOn"); return !el || el.checked; }
+function simYawLimit(vL0, vR0, vL, vR, dt) {
+  const k = SIM.yawK; if (!(k > 5) || !simYawOn()) return [vL, vR];
+  const kk = k / 1000, tr = SIM.track / 1000, a = Math.min(SIM.acc, SIM.mu * 9810 * SIM.load) / 1000, al = a * tr / (2 * kk * kk);
+  const om0 = (vR0 - vL0) / SIM.track, om1 = (vR - vL) / SIM.track, mx = al * dt, om = om0 + Math.max(-mx, Math.min(mx, om1 - om0)), vm = (vL + vR) / 2;
+  return [vm - om * SIM.track / 2, vm + om * SIM.track / 2];
+}
+// Noise & latensi sensor garis (probabilitas salah baca per siklus + tunda baca)
+function simNoiseCfg() { const g = id => { const e = document.getElementById(id), v = e ? parseFloat(e.value) : 0; return Number.isFinite(v) ? Math.max(0, v) : 0; }; return { p: Math.min(0.5, g("pidNoise") / 100), lat: Math.min(300, g("pidLat")) }; }
+function simSensorFilter(on, dt, buf, rng) {
+  const c = simNoiseCfg(); let out = on.slice();
+  if (c.p > 0) for (let i = 0; i < out.length; i++) if (rng() < c.p) out[i] = !out[i];
+  if (c.lat > 0) { const n = Math.max(1, Math.round(c.lat / 1000 / dt)); buf.push(out); while (buf.length > n + 1) buf.shift(); out = buf[0]; } else if (buf.length) buf.length = 0;
+  return out;
+}
+function simRngSeed(s) { return function () { s |= 0; s = s + 0x6D2B79F5 | 0; let t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
 function simWheelStep(v0, tg, brake, dt) {
   const aTr = SIM.mu * 9810 * SIM.load, k = Math.abs(v0) / SIM.vmax;
   let d;
@@ -3129,6 +3147,7 @@ function simStep(dt) {
   if (SIM.outTimer > 0) { tL = 0; tR = 0; }
   const vL0 = SIM.vL, vR0 = SIM.vR;
   SIM.vL = simWheelStep(SIM.vL, tL, inp.brake, dt); SIM.vR = simWheelStep(SIM.vR, tR, inp.brake, dt);
+  [SIM.vL, SIM.vR] = simYawLimit(vL0, vR0, SIM.vL, SIM.vR, dt);
   const v = (SIM.vL + SIM.vR) / 2, om = (SIM.vR - SIM.vL) / SIM.track;
   const px0 = SIM.px, pz0 = SIM.pz, th0 = SIM.th;
   SIM.th += om * dt;
@@ -3388,6 +3407,7 @@ function simPidCompute(P, on, lxs, sensW, st, dt) {
 function simAutoControl(dt) {
   const P = simPidParams(), ss = simLfSensors(), rd = [], lxs = [];
   ss.forEach(p => { rd.push(simLineDist(p.x, p.z).d <= 11); lxs.push(p.lx); });
+  const rdT = rd.slice(); rd.splice(0, rd.length, ...simSensorFilter(rdT, dt, SIM.sensBuf || (SIM.sensBuf = []), Math.random));   // noise/latensi
   const st = { I: SIM.pidI, prev: SIM.pidPrev, lastE: SIM.lastE, lostT: SIM.lostT };
   const o = simPidCompute(P, rd, lxs, SIM.sensW, st, dt);
   SIM.pidI = st.I; SIM.pidPrev = st.prev; SIM.lastE = st.lastE; SIM.lostT = st.lostT; SIM.pidE = st.e; SIM.pidU = st.u;
@@ -3426,7 +3446,7 @@ function simLfRun(P, vmax, maxT, dtIn) {
   const lxs = [], on = new Array(N), muG = SIM.mu * 9810;
   for (let i = 0; i < N; i++) lxs.push(N > 1 ? -W / 2 + i * W / (N - 1) : 0);
   let px = S.x, pz = S.z, th = S.th, vL = 0, vR = 0, idx = 0, prog = 0, T = 0, lost = 0, off = 0, sE = 0, sDu = 0, uPrev = 0, slip = 0, steps = 0, lapT = Infinity;
-  const st = { I: 0, prev: 0, lastE: 0, lostT: 0 };
+  const st = { I: 0, prev: 0, lastE: 0, lostT: 0 }, sbuf = [], srng = simRngSeed(7);
   while (T < maxT) {
     const s = Math.sin(th), c = Math.cos(th), gx = px - piv * s, gz = pz - piv * c;
     let cnt = 0;
@@ -3434,10 +3454,12 @@ function simLfRun(P, vmax, maxT, dtIn) {
       const wx = gx + lxs[i] * c + sz * s, wz = gz - lxs[i] * s + sz * c;
       on[i] = simNearWin(wx, wz, pts, idx, WIN) <= 11; if (on[i]) cnt++;
     }
-    const o = simPidCompute(P, on, lxs, W, st, dt);
+    const o = simPidCompute(P, simSensorFilter(on, dt, sbuf, srng), lxs, W, st, dt);
     if (!cnt) lost += dt;
     sE += st.e * st.e; sDu += Math.abs(st.u - uPrev); uPrev = st.u; steps++;
+    const vL0 = vL, vR0 = vR;
     vL = simWheelStep(vL, o.tl * vmax, false, dt); vR = simWheelStep(vR, o.tr * vmax, false, dt);
+    [vL, vR] = simYawLimit(vL0, vR0, vL, vR, dt);
     const v = (vL + vR) / 2, om = (vR - vL) / SIM.track;
     th += om * dt; px += -Math.sin(th) * v * dt; pz += -Math.cos(th) * v * dt;
     if (Math.abs(v * om) > 0.95 * muG) slip += dt;
