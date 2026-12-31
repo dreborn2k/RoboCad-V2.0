@@ -223,3 +223,6 @@ Hasil audit otomatis (handler HTML, input mati, DXF, rumus):
 
 ## Wireframe 3D bersih (31 Des 2026)
 Mode wireframe/outline sebelumnya menampilkan diagonal triangulasi di bidang sasis (segitiga bidang tidak berbagi titik sehingga `EdgesGeometry` menganggapnya tepi). Kini dipakai `wireCleanSegments` (viewer_3d.js): tepi di antara segitiga koplanar dan T-junction dibuang, hanya kontur, lubang, dan sudut nyata (>25°) yang digambar.
+
+## Tab dinding di sudut miring (31 Des 2026)
+Kedalaman tab dinding di sudut non-90° dulu `(tebal + 2·cot)/sinθ` sehingga ujung tab menembus 3-5 mm keluar permukaan luar dinding sebelah (45°, tebal 3 mm). Kini `max(tebal, tebal/sinθ − cot)` (tonjolan sisa ≈1 mm karena ujung tab persegi). Sudut 90° tidak berubah. Berlaku sama di tampilan 3D dan bentangan DXF.
