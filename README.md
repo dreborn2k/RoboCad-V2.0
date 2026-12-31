@@ -206,3 +206,17 @@ Baris menu di bawah header: **File** (Baru/Buka/Simpan), **Edit** (Undo, Redo, M
 - **Klik kanan / tekan lama** pada kanvas: menu konteks.
 - **Tampilan ▸ Tema Terang/Gelap**, **Satuan status bar mm⇄inci** (hanya tampilan status bar), **Cetak Tampilan Kanvas**.
 - **Bantuan ▸ Tur Pengenalan** (otomatis sekali untuk pengguna baru) dan **Uji Mandiri**; `tests/run_tests.py` menjalankan uji yang sama lewat Playwright.
+
+## Fisika (terinspirasi Gazebo)
+- **Analisis ▸ Analisis Fisika**: inersia yaw otomatis dari massa dan posisi semua komponen (I_zz, radius girasi, percepatan sudut, waktu putar 180°), dan gesekan ban×permukaan (μ efektif, gaya dorong, batas slip, tanjakan maks, kecepatan tikungan). Pilihan permukaan: standar, matte, karpet, vinyl, berdebu, akrilik, atau faktor sendiri. Tersimpan di file desain.
+- **Check Design**: item baru "Inersia Yaw & Distribusi Massa" dan "Traksi & Batas Slip".
+- **Viewer 3D (Auto Line Follower)**: kolom **Noise %** (probabilitas salah baca sensor per siklus), **Latensi ms**, dan kotak **Inersia yaw** yang membatasi percepatan putar robot. Noise memakai seed tetap pada optimasi/uji headless supaya hasilnya berulang.
+- Semua angka adalah estimasi untuk membandingkan desain; kalibrasi μ dengan uji tarik.
+
+## Audit "bukan gimmick" (31 Des 2026)
+Hasil audit otomatis (handler HTML, input mati, DXF, rumus):
+- **Impor Kontur Sasis (DXF)**: tombol ada tetapi fungsinya belum ada -> sekarang nyata (`dxfParseLoops`, LINE/ARC/LWPOLYLINE/POLYLINE, bulge, `$INSUNITS`); round-trip ekspor->impor cocok (luas & bbox).
+- **Sumo: Scoop, Sensor ToF, Sudut** dulu hanya disimpan, tidak berefek -> sekarang digambar di kanvas (garis putus oranye / lingkaran+arah cyan), keluar di DXF layer `SCOOP_REF` dan `TOF_REF` (referensi, bukan potong), dan dicek Check Design (panjang sasis+scoop vs batas 100 mm).
+- **Real CoG** (checkbox) dulu tidak berefek -> sekarang menyembunyikan penanda CoG & kotak target.
+- **Panjang potong** di telemetri dulu rumus perkiraan `(L+W)*2.4` -> sekarang dihitung dari geometri DXF sebenarnya (kontur + lubang + cutout).
+- Self-test bertambah (24 pemeriksaan).

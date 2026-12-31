@@ -11,7 +11,7 @@
 <meta name="apple-mobile-web-app-title" content="RoboCAD">
 <link rel="manifest" href="./manifest.json">
 <title>RoboCAD Design — By DmarchX Robotic</title>
-<link rel="stylesheet" href="css/index.css?v=20261230c">
+<link rel="stylesheet" href="css/index.css?v=20261231b">
 </head>
 <body>
 <input type="file" id="openDesignFileInput" accept=".json,.robocad.json" style="display:none;" onchange="handleFileImport(event)">
@@ -106,6 +106,7 @@
   <div class="mb-item"><button type="button" class="mb-btn" data-menu="mnAnalyze" onclick="mbToggle('mnAnalyze',event)">Analisis</button>
     <div class="dropdown-menu mb-menu" id="mnAnalyze" onclick="event.stopPropagation()">
       <button type="button" class="drop-item" onclick="closeDropdowns();openDesignCheckModal()"><span class="mi-l">🩺 Check Design (Analisa)</span></button>
+      <button type="button" class="drop-item" onclick="closeDropdowns();openPhysicsDialog()"><span class="mi-l">⚙️ Analisis Fisika (Inersia, Traksi, Slip)</span></button>
       <button type="button" class="drop-item" onclick="closeDropdowns();exportDesignReport()"><span class="mi-l">📄 Report Analisa (HTML/PDF)</span></button>
     </div></div>
   <div class="mb-item"><button type="button" class="mb-btn" data-menu="mnProd" onclick="mbToggle('mnProd',event)">Produksi</button>
@@ -911,6 +912,6 @@
 
 <div id="toast">Notifikasi</div>
 
-<script src="js/index.js?v=20261230c"></script>
+<script src="js/index.js?v=20261231b"></script>
 </body>
 </html>
