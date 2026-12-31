@@ -1,5 +1,5 @@
 /* RoboCAD service worker: network-first (selalu ambil versi terbaru bila online), cadangan cache untuk offline */
-const CACHE = "robocad-v20261231b";
+const CACHE = "robocad-v20261231c";
 const CORE = ["./", "./index.html", "./viewer_3d.html", "./css/index.css", "./css/viewer_3d.css", "./js/index.js", "./js/viewer_3d.js", "./manifest.json"];
 self.addEventListener("install", e => { e.waitUntil(caches.open(CACHE).then(c => Promise.all(CORE.map(u => c.add(u).catch(() => {})))).then(() => self.skipWaiting())); });
 self.addEventListener("activate", e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())); });

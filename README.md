@@ -220,3 +220,6 @@ Hasil audit otomatis (handler HTML, input mati, DXF, rumus):
 - **Real CoG** (checkbox) dulu tidak berefek -> sekarang menyembunyikan penanda CoG & kotak target.
 - **Panjang potong** di telemetri dulu rumus perkiraan `(L+W)*2.4` -> sekarang dihitung dari geometri DXF sebenarnya (kontur + lubang + cutout).
 - Self-test bertambah (24 pemeriksaan).
+
+## Wireframe 3D bersih (31 Des 2026)
+Mode wireframe/outline sebelumnya menampilkan diagonal triangulasi di bidang sasis (segitiga bidang tidak berbagi titik sehingga `EdgesGeometry` menganggapnya tepi). Kini dipakai `wireCleanSegments` (viewer_3d.js): tepi di antara segitiga koplanar dan T-junction dibuang, hanya kontur, lubang, dan sudut nyata (>25°) yang digambar.
