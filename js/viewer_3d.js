@@ -1238,7 +1238,137 @@ function buildVerticalWalls3D(walls, deckTopZ, deckThick, explodeOffset) {
   });
 }
 
+/* ============================================================================
+   3D ASSEMBLY INSPECTION
+   Pemeriksaan kandidat interferensi memakai axis-aligned bounding box (AABB).
+   Hasil adalah screening awal, bukan mesh-boolean/FEA dan perlu verifikasi visual.
+   ============================================================================ */
+function robocadAabbOverlap3D(a, b, minDepth = 0.5) {
+  if (!a || !b || !a.min || !a.max || !b.min || !b.max) return null;
+  const depth = {
+    x: Math.min(a.max.x, b.max.x) - Math.max(a.min.x, b.min.x),
+    y: Math.min(a.max.y, b.max.y) - Math.max(a.min.y, b.min.y),
+    z: Math.min(a.max.z, b.max.z) - Math.max(a.min.z, b.min.z)
+  };
+  if (![depth.x, depth.y, depth.z].every(Number.isFinite)) return null;
+  if (depth.x < minDepth || depth.y < minDepth || depth.z < minDepth) return null;
+  return depth;
+}
+
+function robocadValidateAssemblyData3D(design) {
+  const errors = [], warnings = [];
+  if (!design || typeof design !== "object" || Array.isArray(design)) {
+    return { ok: false, errors: ["Data desain tidak valid."], warnings };
+  }
+  const inp = design.inputs && typeof design.inputs === "object" ? design.inputs : {};
+  const dims = ["chassisWidth", "chassisLength", "chassisThickness"];
+  dims.forEach(k => {
+    if (inp[k] !== undefined && inp[k] !== null && inp[k] !== "") {
+      const n = Number(inp[k]);
+      if (!Number.isFinite(n) || n <= 0 || n > 5000) errors.push(`${k}: dimensi harus angka positif ≤ 5000 mm.`);
+    }
+  });
+  const layout = design.cadPolygons && design.cadPolygons.exactLayout;
+  if (!layout) warnings.push("exactLayout tidak tersedia; viewer menggunakan geometri fallback bila tersedia.");
+  if (design.cadPolygons && Array.isArray(design.cadPolygons.outer) && design.cadPolygons.outer.length < 3) {
+    errors.push("Kontur utama memiliki kurang dari 3 titik.");
+  }
+  return { ok: errors.length === 0, errors, warnings };
+}
+
+function robocadObjectBounds3D(obj) {
+  if (!obj || !obj.isObject3D) return null;
+  obj.updateWorldMatrix(true, true);
+  const box = new THREE.Box3().setFromObject(obj);
+  if (box.isEmpty()) return null;
+  const vals = [box.min.x, box.min.y, box.min.z, box.max.x, box.max.y, box.max.z];
+  if (!vals.every(Number.isFinite)) return null;
+  return box;
+}
+
+function inspectAssembly3D() {
+  if (!loadedDesign) {
+    showToast("⚠️ Belum ada desain 3D yang dimuat.");
+    return;
+  }
+  const validation = robocadValidateAssemblyData3D(loadedDesign);
+  const issues = [], notes = [...validation.warnings];
+  validation.errors.forEach(x => issues.push({ type: "error", text: x }));
+
+  const categories = [
+    { key: "elec", label: "Elektronik" },
+    { key: "motors", label: "Dinamo" },
+    { key: "walls", label: "Dinding" }
+  ];
+  const objects = {};
+  categories.forEach(c => {
+    objects[c.key] = (layerGroups[c.key]?.children || []).map((obj, i) => {
+      const box = robocadObjectBounds3D(obj);
+      return box ? { obj, box, label: obj.userData?.partLabel || `${c.label} #${i + 1}` } : null;
+    }).filter(Boolean);
+  });
+
+  // Pasangan ini dipilih untuk screening interferensi yang relevan.
+  // Kontak motor-dinding dan komponen dengan plat sengaja tidak dinilai di sini
+  // karena beberapa desain memakai sambungan/mounting yang memang saling bersentuhan.
+  const pairs = [["elec", "motors"], ["elec", "walls"]];
+  pairs.forEach(([ka, kb]) => {
+    objects[ka].forEach(a => objects[kb].forEach(b => {
+      const depth = robocadAabbOverlap3D(a.box, b.box, 0.5);
+      if (depth) {
+        const d = Math.min(depth.x, depth.y, depth.z);
+        issues.push({ type: "candidate", text: `${a.label} ↔ ${b.label} (overlap AABB minimum ${d.toFixed(2)} mm)` });
+      }
+    }));
+  });
+
+  // Komponen non-roda tidak boleh menembus bidang lantai (Y=0).
+  ["elec", "motors"].forEach(k => objects[k].forEach(item => {
+    if (item.box.min.y < -0.5) issues.push({ type: "error", text: `${item.label} berada di bawah lantai (${item.box.min.y.toFixed(2)} mm).` });
+  }));
+
+  const counts = Object.entries(layerGroups).map(([k, g]) => `${k}: ${g.children.length}`).join(" · ");
+  const status = $("assemblyInspectionStatus");
+  const list = $("assemblyInspectionResults");
+  const summary = $("assemblyInspectionSummary");
+  const hardErrors = issues.filter(x => x.type === "error").length;
+  const candidates = issues.filter(x => x.type === "candidate").length;
+  if (summary) summary.textContent = hardErrors
+    ? `${hardErrors} kesalahan data/posisi · ${candidates} kandidat interferensi`
+    : candidates ? `Tidak ada kesalahan data dasar · ${candidates} kandidat interferensi AABB`
+      : "Tidak ditemukan kandidat interferensi pada pasangan yang diperiksa.";
+  if (status) status.textContent = `Desain: ${loadedDesign.name || "Tanpa nama"} · ${counts}`;
+  if (list) {
+    list.replaceChildren();
+    if (!issues.length && !notes.length) {
+      const li = document.createElement("div"); li.className = "inspect-result ok";
+      li.textContent = "✓ Pemeriksaan screening selesai. Tidak ditemukan masalah pada aturan yang diperiksa.";
+      list.appendChild(li);
+    }
+    issues.forEach(item => {
+      const li = document.createElement("div");
+      li.className = `inspect-result ${item.type === "error" ? "bad" : "warn"}`;
+      li.textContent = `${item.type === "error" ? "✕" : "⚠"} ${item.text}`;
+      list.appendChild(li);
+    });
+    notes.forEach(note => {
+      const li = document.createElement("div"); li.className = "inspect-result note";
+      li.textContent = `ℹ ${note}`; list.appendChild(li);
+    });
+  }
+  $("assemblyInspectionModal")?.classList.add("show");
+}
+
+function closeAssemblyInspection3D() {
+  $("assemblyInspectionModal")?.classList.remove("show");
+}
+
 function buildRobot3D(design) {
+  const preflight = robocadValidateAssemblyData3D(design);
+  if (!preflight.ok) {
+    showToast(`⚠️ Desain 3D ditolak: ${preflight.errors[0]}`);
+    return;
+  }
   loadedDesign = design;
   layerReg.length = 0;
   Object.values(layerGroups).forEach(clearGroup);

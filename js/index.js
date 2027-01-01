@@ -21,6 +21,7 @@ STORAGE_LIBRARY_KEY = "robocad2d_saved_library_v1",
 STORAGE_CLOUD_CFG_KEY = "robocad2d_cloud_cfg_v1",
 MAX_UNDO = 12;
 
+let asmSkipNextParamUndo = false, assemblyAxleConstraintMode = "none";
 let currentProjectName = "Soccer_4WD_Default",
 selectedCompKey = "battery",
 activeMainTabKey = "sasis",
@@ -56,7 +57,7 @@ wallSnappedActive = false,
 wallSnapSegment = null;
 let redoStack = [], osnapOn = true, osnapHover = null, osnapFrozen = null, measureMode = false, measurePts = [], measureDown = null, objFlash = null, objSel = null, objPanelSig = "", objGroupsOpen = {}, cadHoverWorld = { x: 0, y: 0 }, cadHoverRaf = 0;
 let customPads = null, cpSel = -1, cpSpSel = -1, cpMode = "none", cpDraft = [], cpDrag = null;
-let chGridSnap = true, chSel = new Set(), chMulti = false, chBlank = false, customChassisPoly = null, chDrawActive = false, chSelPt = -1, chSnapNote = "";
+let chGridSnap = true, chSel = new Set(), chMulti = false, chBlank = false, customChassisPoly = null, chDrawActive = false, chSelPt = -1, chSnapNote = "", customChassisConstraints = [], assemblyConstraints = [];
 
 function hexToRgba(hex, alpha = 0.28) {
   const clean = (hex || "#10b981").replace("#", "").trim();
@@ -178,6 +179,7 @@ function enhanceNumberInputsWithSteppers() {
 }
 
 function pushUndoSnapshot() {
+  if (typeof proSkipUndoPush !== "undefined" && proSkipUndoPush) return;
   try {
     const snap = JSON.stringify(serializeDesign(currentProjectName));
     if (undoStack.length && undoStack[undoStack.length - 1] === snap) return;
@@ -324,8 +326,48 @@ function getBatteryPackSpec() {
   };
 }
 
+const COMP_KEYS = ["battery", "mcu", "driver", "driver2", "reg"];
+function normalizeCompTransform(raw, fallback = {}) {
+  const src = raw && typeof raw === "object" ? raw : {};
+  const num = (v, d, limit = 5000) => {
+    const n = Number(v);
+    return Number.isFinite(n) ? Math.max(-limit, Math.min(limit, n)) : d;
+  };
+  const rotRaw = num(src.rot, num(fallback.rot, 0), 36000);
+  const rot = ((Math.round(rotRaw / 90) * 90) % 360 + 360) % 360;
+  const deck = src.deck === "upper" || src.deck === "lower" ? src.deck : (fallback.deck === "upper" ? "upper" : "lower");
+  return { x: +num(src.x, num(fallback.x, 0)).toFixed(3), y: +num(src.y, num(fallback.y, 0)).toFixed(3), rot, deck };
+}
+function normalizeAllCompTransforms(raw = compTransform) {
+  COMP_KEYS.forEach(key => { compTransform[key] = normalizeCompTransform(raw && raw[key], compTransform[key] || { x: 0, y: 0, rot: 0, deck: key === "battery" ? "lower" : "upper" }); });
+  return compTransform;
+}
+function rectsOverlap(a, b, gap = 0) {
+  if (!a || !b || ![a.xMin,a.xMax,a.yMin,a.yMax,b.xMin,b.xMax,b.yMin,b.yMax].every(Number.isFinite)) return false;
+  const g = Math.max(0, Number.isFinite(Number(gap)) ? Number(gap) : 0);
+  return a.xMin < b.xMax + g && a.xMax > b.xMin - g && a.yMin < b.yMax + g && a.yMax > b.yMin - g;
+}
+function findMotorBoxCollisions(boxes) {
+  const list = Array.isArray(boxes) ? boxes : [], hits = [];
+  for (let i = 0; i < list.length; i++) {
+    for (let j = i + 1; j < list.length; j++) {
+      const a = list[i], b = list[j];
+      if (!a || !b || a.id === b.id) continue;
+      if (rectsOverlap(a, b, 0)) hits.push({ a: a.id || `motor-${i + 1}`, b: b.id || `motor-${j + 1}`, overlapX: Math.max(0, Math.min(a.xMax, b.xMax) - Math.max(a.xMin, b.xMin)), overlapY: Math.max(0, Math.min(a.yMax, b.yMax) - Math.max(a.yMin, b.yMin)) });
+    }
+  }
+  return hits;
+}
+function calcRobotOuterWidth(chassisWidth, wheelCenters, wheelWidth) {
+  const w = Number(chassisWidth), ww = Number(wheelWidth);
+  if (!Number.isFinite(w) || !Number.isFinite(ww) || w < 0 || ww < 0) return 0;
+  const centers = Array.isArray(wheelCenters) ? wheelCenters.filter(Number.isFinite) : [];
+  return Math.max(w, ...centers.map(x => 2 * (Math.abs(x) + ww / 2)));
+}
 function getCompDimensions(key) {
-  const rot = compTransform[key].rot % 180 !== 0;
+  if (!COMP_KEYS.includes(key)) throw new Error(`Komponen tidak dikenal: ${key}`);
+  const tf = compTransform[key] || (compTransform[key] = normalizeCompTransform({}, { x: 0, y: 0, rot: 0, deck: "lower" }));
+  const rot = normalizeCompTransform(tf).rot % 180 !== 0;
   let baseW = 20, baseL = 20, label = "", color = "#38bdf8", weight = 5;
   if (key === "battery") { const b = getBatteryPackSpec(); baseW = b.w; baseL = b.l; label = b.label; color = "#a855f7"; weight = b.weight; }
   else if (key === "mcu") { const m = MCU_DB[state.mcuPreset]; baseW = m.w; baseL = m.l; label = m.name; color = m.color; weight = m.weight; }
@@ -749,6 +791,9 @@ function serializeDesign(name) {
     cadPolygons,
     importedChassisPolygon: importedChassisPolygon ? importedChassisPolygon.map(p => ({x:p.x,y:p.y})) : null,
     customChassisPoly: customChassisPoly ? customChassisPoly.map(p => ({x:p.x,y:p.y})) : null,
+    customChassisConstraints: Array.isArray(customChassisConstraints) ? customChassisConstraints.map(c => ({...c})) : [],
+    assemblyConstraints: Array.isArray(assemblyConstraints) ? assemblyConstraints.map(c => ({...c})) : [],
+    assemblyAxleConstraint: assemblyAxleConstraintMode,
     customPads: cpClone(),
     dxfFreshStart: Boolean(dxfFreshStart)
   };
@@ -770,7 +815,8 @@ function loadDesignPayload(payload, toastMessage = null, recordUndo = true) {
     if (el.type === "checkbox") el.checked = Boolean(payload.inputs[id]);
     else el.value = payload.inputs[id];
   });
-  if (payload.compTransform) ["battery","mcu","driver","driver2","reg"].forEach(k => { if (payload.compTransform[k]) compTransform[k] = {...compTransform[k], ...payload.compTransform[k]}; });
+  if (payload.compTransform) normalizeAllCompTransforms(payload.compTransform);
+  else normalizeAllCompTransforms(compTransform);
   importedChassisPolygon = Array.isArray(payload.importedChassisPolygon) && payload.importedChassisPolygon.length >= 3
     ? payload.importedChassisPolygon.map(p => ({x:Number(p.x),y:Number(p.y)})).filter(p => Number.isFinite(p.x) && Number.isFinite(p.y))
     : null;
@@ -778,6 +824,11 @@ function loadDesignPayload(payload, toastMessage = null, recordUndo = true) {
     ? payload.customChassisPoly.map(p => ({x:Number(p.x),y:Number(p.y)})).filter(p => Number.isFinite(p.x) && Number.isFinite(p.y))
     : null;
   if (customChassisPoly && customChassisPoly.length < 3) customChassisPoly = null;
+  customChassisConstraints = Array.isArray(payload.customChassisConstraints) ? payload.customChassisConstraints.filter(c => c && typeof c.type === "string" && Number.isInteger(c.a) && Number.isInteger(c.c)).map(c => ({ type:c.type, a:c.a, c:c.c, value:Number.isFinite(Number(c.value)) ? Number(c.value) : null })) : [];
+  assemblyConstraints = asmNormalizeConstraints(payload.assemblyConstraints);
+  assemblyAxleConstraintMode = ["none","symmetric","wheelbase"].includes(payload.assemblyAxleConstraint) ? payload.assemblyAxleConstraint : "none";
+  if ($("assemblyAxleConstraint")) $("assemblyAxleConstraint").value = assemblyAxleConstraintMode;
+  if (!customChassisPoly || customChassisConstraints.some(c => c.a < 0 || c.c < 0 || c.a >= customChassisPoly.length || c.c >= customChassisPoly.length)) customChassisConstraints = [];
   customPads = Array.isArray(payload.customPads) && payload.customPads.length ? payload.customPads.filter(c => c && chPolyValid(c.poly)).map(c => ({ poly: c.poly.map(q => ({ x: Number(q.x), y: Number(q.y) })), spacers: Array.isArray(c.spacers) ? c.spacers.map(q => ({ x: Number(q.x), y: Number(q.y) })) : null, name: c.name || "", locked: !!c.locked })) : null;
   if (customPads && !customPads.length) customPads = null;
   cpSel = customPads ? 0 : -1; cpSpSel = -1; cpPtSel = -1; cpMode = "none"; cpDraft = []; cpDrag = null;
@@ -795,7 +846,7 @@ function loadDesignPayload(payload, toastMessage = null, recordUndo = true) {
   onMotorSelect(false);
   readInputs();
   if (!state.L || state.L < 40 || !state.W || state.W < 40 || !MOTOR_DB[state.motorKey]) return false;
-  computeGeometry(); selectComp(selectedCompKey, false); fitView(true); autoSaveLastState();
+  computeGeometry(); selectComp(selectedCompKey, false); chRefreshPointUI(); fitView(true); autoSaveLastState();
   if (toastMessage) showToast(toastMessage);
   return true;
 }
@@ -976,7 +1027,7 @@ function applyPreset(key) {
   if (!p) return;
   chBlank = false;
   if ($("gcMode")) $("gcMode").value = "auto";   // preset baru = GC otomatis
-  dxfFreshStart = false; importedChassisPolygon = null; customChassisPoly = null; customPads = null; cpSel = -1; cpMode = "none"; chDrawActive = false; currentProjectName = p.name;
+  dxfFreshStart = false; importedChassisPolygon = null; customChassisPoly = null; customChassisConstraints = []; assemblyConstraints = []; assemblyAxleConstraintMode = "none"; if ($("assemblyAxleConstraint")) $("assemblyAxleConstraint").value = "none"; customPads = null; cpSel = -1; cpMode = "none"; chDrawActive = false; currentProjectName = p.name;
   if ($("wcEnable")) $("wcEnable").checked = false;   // preset tidak memakai wheel caster 2WD
   if ($("wcBallDia")) $("wcBallDia").value = "0"; if ($("lfCasterBallDia")) $("lfCasterBallDia").value = "0";
   Object.keys(p.v).forEach(id => { const el = $(id); if (el) el.value = p.v[id]; });
@@ -1024,6 +1075,7 @@ function onMotorSelect(trigger = true) {
   if ($("axleHoleClearRow")) $("axleHoleClearRow").style.display = (MOTOR_DB[mKey] && MOTOR_DB[mKey].wallBracket) ? "flex" : "none";
   if ($("motorWallRotRow")) $("motorWallRotRow").style.display = ["jga25_370", "jgb37_520", "custom_motor"].includes(mKey) ? "flex" : "none";
   if (trigger) onParamChange();
+  if (typeof asmRefreshUI === "function") asmRefreshUI();
 }
 
 function onTirePresetSelect(trigger = true) {
@@ -1038,14 +1090,17 @@ function applyRecommendedTire() {
   onParamChange(); showToast(`✨ Ukuran ban diatur ke Ø${geom.recTireDia} × ${geom.recTireWidth} mm!`);
 }
 function onElecSpecChange() { dxfFreshStart = false; readInputs(); computeGeometry(); autoArrangeElectronics(false); renderCAD(); autoSaveLastState(); }
-function onParamChange() { dxfFreshStart = false; chScaleIfSizeEdited(); pushUndoSnapshot(); $("presetSelect").value = "custom"; readInputs(); computeGeometry(); renderCAD(); autoSaveLastState(); }
+function onParamChange() { dxfFreshStart = false; chScaleIfSizeEdited(); if (asmSkipNextParamUndo) asmSkipNextParamUndo = false; else pushUndoSnapshot(); $("presetSelect").value = "custom"; readInputs(); computeGeometry(); renderCAD(); autoSaveLastState(); }
 
 function selectComp(key, updateUI = true) {
+  if (!COMP_KEYS.includes(key) || !compTransform[key]) return;
   if ((key === "reg" && state.regPreset === "none") || (key === "driver2" && (state.driverCount || 1) < 2)) return;
+  compTransform[key] = normalizeCompTransform(compTransform[key]);
   selectedCompKey = key;
   ["battery","mcu","driver","driver2","reg"].forEach(k => { const b = $("tabComp_" + k); if (b) b.classList.toggle("active", k === key); });
   if (updateUI) { $("compPosX").value = Math.round(compTransform[key].x); $("compPosY").value = Math.round(compTransform[key].y); $("compRotLabel").textContent = `${compTransform[key].rot}°`; }
   syncDeckControlsUI();
+  if (typeof asmRefreshUI === "function") asmRefreshUI();
   if (geom && Array.isArray(geom.axlesY)) renderCAD();
 }
 
@@ -1184,7 +1239,7 @@ function readInputs() {
     regPreset: $("regPreset").value,
     stallOverrideA: (() => { const v = $("stallOverrideA") ? parseFloat($("stallOverrideA").value) : NaN; return Number.isFinite(v) && v > 0 ? v : 0; })(),
     batteryMahOverride: (() => { const v = $("batteryMahOverride") ? parseFloat($("batteryMahOverride").value) : NaN; return Number.isFinite(v) && v > 0 ? v : 0; })(),
-    kerfMm: (() => { const v = $("kerfMm") ? parseFloat($("kerfMm").value) : NaN; return Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 0; })(),
+    kerfMm: (() => { const v = $("kerfMm") ? parseFloat($("kerfMm").value) : NaN; return Number.isFinite(v) ? Math.min(3, Math.max(0, v)) : 0; })(),
     kerfHoles: $("kerfHoles") ? $("kerfHoles").value === "1" : false,
     realCogMode: $("realCogMode").checked
   };
@@ -1211,6 +1266,7 @@ function syncConditionalUI() {
   $("wheelbaseRow").style.display = driveType === "4wd" && !independentWheelPos ? "flex" : "none";
   $("wheelbaseVal").textContent = state.wheelbase4wd + " mm";
   $("independentWheelPosBox").style.display = independentWheelPos ? "grid" : "none";
+  if ($("axleConstraintRow")) $("axleConstraintRow").style.display = driveType === "4wd" && independentWheelPos ? "block" : "none";
   $("stackedOptsBox").style.display = stackedChassis ? "flex" : "none";
   $("spacerManualInsetBox").style.display = stackedChassis && spacerPosMode === "manual_inset" ? "grid" : "none";
   $("spacerManualCoordsBox").style.display = stackedChassis && spacerPosMode === "manual_coords" ? "flex" : "none";
@@ -1347,6 +1403,8 @@ function computeGeometry() {
     minMotorGap = Math.min(minMotorGap, rBox.xMin - lBox.xMax);
   });
 
+  const motorBoxCollisions = findMotorBoxCollisions(motorBoxes);
+
   const activeKeys = ["battery", "mcu", "driver"];
   if ((state.driverCount || 1) >= 2) activeKeys.push("driver2");
   if (state.regPreset !== "none") activeKeys.push("reg");
@@ -1366,8 +1424,10 @@ function computeGeometry() {
     if (Math.abs(a.xMin) > hw - 1 || Math.abs(a.xMax) > hw - 1 || a.yMin < -hl - 1 || a.yMax > (lfM ? lfM.headFrontY : hl) + 1) elecOutOfBounds = true;
     for (let j = i + 1; j < elecBoxes.length; j++) {
       const b = elecBoxes[j];
-      if (a.deckLevel === b.deckLevel && a.xMin < b.xMax + 1 && a.xMax > b.xMin - 1 && a.yMin < b.yMax + 1 && a.yMax > b.yMin - 1) elecCollision = true;
+      if (a.deckLevel === b.deckLevel && rectsOverlap(a, b, 1)) elecCollision = true;
     }
+    // Dinamo berada di deck bawah; jangan membiarkan modul elektronik menimpa badan motor.
+    if (a.deckLevel !== "upper" && motorBoxes.some(m => rectsOverlap(a, m, 1))) elecCollision = true;
   });
 
   let plateArea = W * L, plateCy = 0, plateMult = state.stackedChassis ? 1.85 : 1;
@@ -1400,7 +1460,7 @@ function computeGeometry() {
   const effRpm = state.motorRpm / Math.max(0.1, state.extGearRatio);
   const speedMs = (Math.PI * (wheelDia / 1000) * effRpm) / 60;
   const relTorque = motor.torqueBase * state.extGearRatio * (driveType === "4wd" ? 4 : 2);
-  const totalOuterWidth = Math.max(W, ...wheelCenterXByAxle.map(wx => (wx + wheelWidth / 2) * 2));
+  const totalOuterWidth = calcRobotOuterWidth(W, wheelCenterXByAxle, wheelWidth);
   const recTireDia = Math.max(24, Math.min(85, Math.round(((2.0 * 60) / (Math.PI * Math.max(100, effRpm))) * 1000 / 2) * 2));
   const recTireWidth = Math.max(12, Math.round(recTireDia * 0.42));
 
@@ -1409,7 +1469,7 @@ function computeGeometry() {
 
   geom = {
     hw, hl, inboard, wellWidth, wellLength, wheelCenterX, wheelCenterXByAxle, axlesY,
-    motorBoxes, elecBoxes, minMotorGap, motorCollision: minMotorGap < 0,
+    motorBoxes, motorBoxCollisions, elecBoxes, minMotorGap, motorCollision: minMotorGap < 0 || motorBoxCollisions.length > 0,
     elecCollision, elecOutOfBounds, totalWeight: Math.round(sumM),
     cogX, cogY, targetCogY, cogDeltaX, cogDeltaY, cogDeltaDist,
     rearLoadPct, frontLoadPct, speedMs, relTorque, totalOuterWidth,
@@ -1808,17 +1868,58 @@ function lfPtInPoly(pt, poly) {
   }
   return inside;
 }
+function lfOrient2D(a, b, c) {
+  return (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+}
+function lfPointOnSegment(p, a, b, eps = 1e-8) {
+  const scale = Math.max(1, Math.abs(a.x), Math.abs(a.y), Math.abs(b.x), Math.abs(b.y), Math.abs(p.x), Math.abs(p.y));
+  if (Math.abs(lfOrient2D(a, b, p)) > eps * scale * scale) return false;
+  return p.x >= Math.min(a.x, b.x) - eps * scale && p.x <= Math.max(a.x, b.x) + eps * scale &&
+    p.y >= Math.min(a.y, b.y) - eps * scale && p.y <= Math.max(a.y, b.y) + eps * scale;
+}
+function lfSegmentsIntersectInclusive(a, b, c, d) {
+  const scale = Math.max(1, ...[a, b, c, d].flatMap(p => [Math.abs(p.x), Math.abs(p.y)]));
+  const eps = 1e-8 * scale * scale;
+  const o1 = lfOrient2D(a, b, c), o2 = lfOrient2D(a, b, d), o3 = lfOrient2D(c, d, a), o4 = lfOrient2D(c, d, b);
+  if (((o1 > eps && o2 < -eps) || (o1 < -eps && o2 > eps)) &&
+      ((o3 > eps && o4 < -eps) || (o3 < -eps && o4 > eps))) return true;
+  return (Math.abs(o1) <= eps && lfPointOnSegment(c, a, b)) ||
+    (Math.abs(o2) <= eps && lfPointOnSegment(d, a, b)) ||
+    (Math.abs(o3) <= eps && lfPointOnSegment(a, c, d)) ||
+    (Math.abs(o4) <= eps && lfPointOnSegment(b, c, d));
+}
 function lfSegCross(p1, p2, p3, p4) {
-  const d = (p2.x - p1.x) * (p4.y - p3.y) - (p2.y - p1.y) * (p4.x - p3.x);
-  if (Math.abs(d) < 1e-9) return false;
-  const t = ((p3.x - p1.x) * (p4.y - p3.y) - (p3.y - p1.y) * (p4.x - p3.x)) / d, u = ((p3.x - p1.x) * (p2.y - p1.y) - (p3.y - p1.y) * (p2.x - p1.x)) / d;
-  return t > 1e-6 && t < 1 - 1e-6 && u > 1e-6 && u < 1 - 1e-6;
+  return lfSegmentsIntersectInclusive(p1, p2, p3, p4);
+}
+function lfPolySignedArea(poly) {
+  let area = 0;
+  for (let i = 0; i < poly.length; i++) {
+    const a = poly[i], b = poly[(i + 1) % poly.length];
+    area += a.x * b.y - b.x * a.y;
+  }
+  return area / 2;
 }
 function lfPolySelfIntersects(poly) {
+  if (!Array.isArray(poly) || poly.length < 3) return true;
   const n = poly.length;
-  for (let i = 0; i < n; i++) for (let j = i + 2; j < n; j++) {
-    if (i === 0 && j === n - 1) continue;
-    if (lfSegCross(poly[i], poly[(i + 1) % n], poly[j], poly[(j + 1) % n])) return true;
+  for (let i = 0; i < n; i++) {
+    const a = poly[i], b = poly[(i + 1) % n];
+    if (!a || !b || !Number.isFinite(a.x) || !Number.isFinite(a.y) || !Number.isFinite(b.x) || !Number.isFinite(b.y)) return true;
+    if (Math.hypot(b.x - a.x, b.y - a.y) < 1e-7) return true;
+    const prev = poly[(i + n - 1) % n], next = poly[(i + 1) % n];
+    const turn = lfOrient2D(prev, a, next), dot = (prev.x - a.x) * (next.x - a.x) + (prev.y - a.y) * (next.y - a.y);
+    const scale = Math.max(1, Math.abs(prev.x), Math.abs(prev.y), Math.abs(a.x), Math.abs(a.y), Math.abs(next.x), Math.abs(next.y));
+    if (Math.abs(turn) <= 1e-8 * scale * scale && dot > 1e-8 * scale * scale) return true; // dua sisi berurutan menumpuk balik
+  }
+  if (Math.abs(lfPolySignedArea(poly)) < 1e-7) return true;
+  for (let i = 0; i < n; i++) {
+    const a = poly[i], b = poly[(i + 1) % n];
+    for (let j = i + 1; j < n; j++) {
+      const adjacent = j === i || j === i + 1 || (i === 0 && j === n - 1);
+      if (adjacent) continue;
+      const c = poly[j], d = poly[(j + 1) % n];
+      if (lfSegmentsIntersectInclusive(a, b, c, d)) return true;
+    }
   }
   return false;
 }
@@ -2323,11 +2424,12 @@ function cpUncoveredMotors() {
   return (geom.motorBoxes || []).map((mb, i) => ({ mb, i })).filter(o => !polys.some(pl => lfPtInPoly({ x: (o.mb.xMin + o.mb.xMax) / 2, y: (o.mb.yMin + o.mb.yMax) / 2 }, pl)));
 }
 function cpPolysOverlap(a, b) {
-  if (a.some(p => lfPtInPoly(p, b)) || b.some(p => lfPtInPoly(p, a))) return true;
-  const cr = (o, p, q) => (p.x - o.x) * (q.y - o.y) - (p.y - o.y) * (q.x - o.x);
+  if (!Array.isArray(a) || !Array.isArray(b) || a.length < 3 || b.length < 3) return false;
+  // Boundary contact counts as collision: touching edges/vertices are not safe clearance.
+  if (a.some(p => lfPtInPoly(p, b) || Array.from({ length: b.length }, (_, j) => lfPointOnSegment(p, b[j], b[(j + 1) % b.length], 1e-8)).some(Boolean)) ||
+      b.some(p => lfPtInPoly(p, a) || Array.from({ length: a.length }, (_, j) => lfPointOnSegment(p, a[j], a[(j + 1) % a.length], 1e-8)).some(Boolean))) return true;
   for (let i = 0; i < a.length; i++) for (let j = 0; j < b.length; j++) {
-    const p1 = a[i], p2 = a[(i + 1) % a.length], q1 = b[j], q2 = b[(j + 1) % b.length];
-    if (cr(p1, p2, q1) * cr(p1, p2, q2) < 0 && cr(q1, q2, p1) * cr(q1, q2, p2) < 0) return true;
+    if (lfSegmentsIntersectInclusive(a[i], a[(i + 1) % a.length], b[j], b[(j + 1) % b.length])) return true;
   }
   return false;
 }
@@ -2895,7 +2997,7 @@ function screenToWorld(sx, sy) {
 
 function stepZoom(factor) {
   view.userAdjusted = true;
-  view.zoom = Math.max(0.5, Math.min(18, view.zoom * factor));
+  view.zoom = Math.max(0.25, Math.min(18, view.zoom * factor));
   renderCAD();
 }
 
@@ -2914,7 +3016,7 @@ function fitView(silent = false) {
   }
   const spanW = (state.W || 165) * (state.stackedChassis ? 2.35 : 1.45) + 60;
   const spanH = (state.L || 175) * (layers.ortho ? 1.85 : 1.35) + 70;
-  view.zoom = Math.max(0.75, Math.min(6, Math.min(w / spanW, h / spanH)));
+  view.zoom = Math.max(0.25, Math.min(6, Math.min(w / spanW, h / spanH)));
   view.panX = state.stackedChassis ? -((state.W + 36) / 2) * view.zoom : 0;
   view.panY = layers.ortho ? -25 * view.zoom : 0;
   view.userAdjusted = !silent;
@@ -4267,6 +4369,108 @@ function updateWallStatus() {
 }
 
 /* ============================================================================
+   ASSEMBLY PARAMETRIC CONSTRAINTS
+   ============================================================================ */
+const ASM_COMPONENT_KEYS = ["battery","mcu","driver","driver2","reg"];
+const ASM_RELATION_LABELS = {mirrorX:"Simetri X",alignX:"Sejajar X",alignY:"Sejajar Y",fixedOffset:"Offset tetap",centerX:"Centerline X"};
+function asmNormalizeConstraints(raw) {
+  if (!Array.isArray(raw)) return [];
+  const out=[],incoming=new Set(),adj=new Map(ASM_COMPONENT_KEYS.map(k=>[k,[]])),centerLocked=new Set();
+  const connected=(a,b)=>{const stack=[a],seen=new Set();while(stack.length){const k=stack.pop();if(k===b)return true;if(seen.has(k))continue;seen.add(k);(adj.get(k)||[]).forEach(n=>stack.push(n));}return false;};
+  for(const c of raw.slice(0,100)) {
+    if(!c||!Object.hasOwn(ASM_RELATION_LABELS,c.type)||!ASM_COMPONENT_KEYS.includes(c.source))continue;
+    const target=c.type==="centerX"?null:c.target;
+    if(c.type!=="centerX"&&(!ASM_COMPONENT_KEYS.includes(target)||target===c.source||incoming.has(target)||connected(c.source,target)||centerLocked.has(c.source)||centerLocked.has(target)))continue;
+    if(c.type==="centerX"&&(centerLocked.has(c.source)||adj.get(c.source)?.length))continue;
+    const item={id:String(c.id||"").slice(0,48),type:c.type,source:c.source,target,dx:Number.isFinite(Number(c.dx))?Math.max(-10000,Math.min(10000,Number(c.dx))):0,dy:Number.isFinite(Number(c.dy))?Math.max(-10000,Math.min(10000,Number(c.dy))):0};
+    out.push(item);
+    if(target){adj.get(c.source).push(target);adj.get(target).push(c.source);incoming.add(target);}else centerLocked.add(c.source);
+    if(out.length>=40)break;
+  }
+  return out;
+}
+function asmApplyConstraints(changedKey) {
+  if (!ASM_COMPONENT_KEYS.includes(changedKey) || !compTransform[changedKey]) return {ok:true,changed:[]};
+  const changed=new Set(), seen=new Set([changedKey]), queue=[changedKey];
+  while(queue.length) {
+    const key=queue.shift(), current=compTransform[key];
+    for(const c of assemblyConstraints) {
+      if(c.type==="centerX" && c.source===key) {
+        if(Math.abs(current.x)>1e-9){current.x=0;changed.add(key);}
+        continue;
+      }
+      if(!c.target) continue;
+      let other, reverse=false;
+      if(c.source===key) other=c.target;
+      else if(c.target===key){other=c.source;reverse=true;}
+      else continue;
+      if(seen.has(other)||!compTransform[other])continue;
+      const a=current,b=compTransform[other];
+      if(c.type==="mirrorX"){b.x=-a.x;b.y=a.y;}
+      else if(c.type==="alignX")b.x=a.x;
+      else if(c.type==="alignY")b.y=a.y;
+      else if(c.type==="fixedOffset"){b.x=a.x+(reverse?-c.dx:c.dx);b.y=a.y+(reverse?-c.dy:c.dy);}
+      b.x=+Math.max(-5000,Math.min(5000,b.x)).toFixed(2);b.y=+Math.max(-5000,Math.min(5000,b.y)).toFixed(2);
+      changed.add(other);seen.add(other);queue.push(other);
+    }
+  }
+  return {ok:true,changed:[...changed]};
+}
+function asmApplyAllConstraints() {
+  const targeted=new Set(assemblyConstraints.filter(c=>c.target).map(c=>c.target));
+  assemblyConstraints.filter(c=>c.type==="centerX").forEach(c=>{if(compTransform[c.source])compTransform[c.source].x=0;});
+  ASM_COMPONENT_KEYS.filter(k=>!targeted.has(k)).forEach(root=>asmApplyConstraints(root));
+}
+function asmRefreshUI() {
+  const type=$("asmConstraintType"), src=$("asmConstraintSource"), tgt=$("asmConstraintTarget"), wrap=$("asmTargetWrap"), list=$("asmConstraintList");
+  if(!type||!src||!tgt||!list)return;
+  if(ASM_COMPONENT_KEYS.includes(selectedCompKey))src.value=selectedCompKey;
+  if(wrap)wrap.style.display=type.value==="centerX"?"none":"block";
+  const names={battery:"Baterai",mcu:"MCU",driver:"Driver 1",driver2:"Driver 2",reg:"Regulator"};
+  list.innerHTML=assemblyConstraints.map((c,i)=>`<div style="display:flex;justify-content:space-between;gap:6px;align-items:center;padding:5px 0;border-bottom:1px solid var(--border);"><span><b>${ASM_RELATION_LABELS[c.type]}</b><br>${names[c.source]}${c.target?` ↔ ${names[c.target]}`:" → X=0"}${c.type==="fixedOffset"?` (ΔX ${c.dx.toFixed(1)}, ΔY ${c.dy.toFixed(1)} mm)`:""}</span><button type="button" class="btn" style="padding:3px 7px;min-width:28px;" onclick="asmRemoveConstraint(${i})" aria-label="Hapus relasi ${i+1}">×</button></div>`).join("") || `<div style="color:var(--text-muted);padding:4px 0;">Belum ada relasi assembly.</div>`;
+}
+function asmWouldCreateCycle(source,target) {
+  const graph=new Map(ASM_COMPONENT_KEYS.map(k=>[k,[]]));
+  assemblyConstraints.filter(c=>c.target).forEach(c=>{graph.get(c.source)?.push(c.target);graph.get(c.target)?.push(c.source);});
+  const stack=[target],seen=new Set(); while(stack.length){const k=stack.pop();if(k===source)return true;if(seen.has(k))continue;seen.add(k);(graph.get(k)||[]).forEach(n=>stack.push(n));}return false;
+}
+function asmAddConstraint() {
+  const type=$("asmConstraintType")?.value, source=$("asmConstraintSource")?.value, target=$("asmConstraintTarget")?.value;
+  if(!Object.hasOwn(ASM_RELATION_LABELS,type)||!ASM_COMPONENT_KEYS.includes(source))return showToast("Relasi atau komponen sumber tidak valid.");
+  if(type!=="centerX"&&(!ASM_COMPONENT_KEYS.includes(target)||source===target))return showToast("Pilih dua komponen yang berbeda.");
+  if((source==="reg"&&state.regPreset==="none")||(source==="driver2"&&(state.driverCount||1)<2)||(target==="reg"&&state.regPreset==="none")||(target==="driver2"&&(state.driverCount||1)<2))return showToast("Komponen yang dipilih sedang tidak aktif.");
+  if(assemblyConstraints.some(c=>c.type===type&&c.source===source&&c.target===(type==="centerX"?null:target)))return showToast("Relasi yang sama sudah ada.");
+  if(type!=="centerX"&&asmWouldCreateCycle(source,target))return showToast("Relasi ditolak: akan membentuk siklus constraint. Hapus atau ubah relasi yang sudah ada.");
+  if(type!=="centerX"&&assemblyConstraints.some(c=>c.target===target))return showToast("Komponen target sudah dikendalikan relasi lain. Hapus relasi lama terlebih dahulu.");
+  if(type==="centerX"&&assemblyConstraints.some(c=>c.source===source||c.target===source))return showToast("Komponen sudah terikat relasi assembly lain.");
+  if(type!=="centerX"&&assemblyConstraints.some(c=>c.type==="centerX"&&(c.source===source||c.source===target)))return showToast("Komponen sudah dikunci ke centerline.");
+  if(type==="centerX"&&assemblyConstraints.some(c=>c.type==="centerX"&&c.source===source))return showToast("Komponen tersebut sudah dikunci ke centerline.");
+  pushUndoSnapshot(); const a=compTransform[source],b=target?compTransform[target]:null;
+  assemblyConstraints.push({id:`asm-${Date.now()}-${assemblyConstraints.length}`,type,source,target:type==="centerX"?null:target,dx:b?+(b.x-a.x).toFixed(2):0,dy:b?+(b.y-a.y).toFixed(2):0});
+  asmApplyConstraints(source); computeGeometry(); renderCAD(); asmRefreshUI(); autoSaveLastState();
+  showToast("Relasi assembly ditambahkan dan diterapkan.");
+}
+function asmRemoveConstraint(i){if(!Number.isInteger(i)||!assemblyConstraints[i])return;pushUndoSnapshot();assemblyConstraints.splice(i,1);asmRefreshUI();autoSaveLastState();}
+function asmClearConstraints(){if(!assemblyConstraints.length)return;pushUndoSnapshot();assemblyConstraints=[];asmRefreshUI();autoSaveLastState();}
+function asmConstrainAxles(front,rear,mode,changed,wheelbase) {
+  if(String(front).trim()===""||String(rear).trim()==="")return {front,rear,ok:false};
+  let f=Number(front),r=Number(rear),wb=Number(wheelbase);
+  if(!Number.isFinite(f)||!Number.isFinite(r))return {front,rear,ok:false};
+  wb=Number.isFinite(wb)&&wb>0?wb:90;
+  if(mode==="symmetric"){if(changed==="rear")f=-r;else r=-f;}
+  else if(mode==="wheelbase"){if(changed==="rear")f=r+wb;else if(changed==="wheelbase"){const mid=(f+r)/2;f=mid+wb/2;r=mid-wb/2;}else r=f-wb;}
+  return {front:+f.toFixed(2),rear:+r.toFixed(2),ok:true};
+}
+function onAxleConstraintInput(changed) {
+  pushUndoSnapshot();
+  const mode=$("assemblyAxleConstraint")?.value||"none",f=$("frontAxleY"),r=$("rearAxleY"),wb=$("wheelbase4wd");
+  assemblyAxleConstraintMode = mode;
+  if(mode!=="none"&&f&&r){const result=asmConstrainAxles(f.value,r.value,mode,changed,wb?.value);if(result.ok){f.value=String(result.front);r.value=String(result.rear);}}
+  asmSkipNextParamUndo = true;
+  onParamChange();
+}
+
+/* ============================================================================
    AUTO ARRANGE, POINTER GESTURES, SAVE/OPEN CLOUD & EXPORT
    ============================================================================ */
 /* Auto-Arrange khusus T-Bone: modul diletakkan hanya pada area plat yang benar-benar ada (menghindari coakan ban,
@@ -4334,6 +4538,7 @@ function autoArrangeElectronics(recordUndo = true) {
   const rearLimit = -geom.hl + 8;
 
   if (state.shape === "lf_tbone" && geom.lfMetrics && arrangeElectronicsTbone()) {
+    asmApplyAllConstraints();
     computeGeometry(); selectComp(selectedCompKey, true); autoSaveLastState();
     return;
   }
@@ -4360,13 +4565,21 @@ function autoArrangeElectronics(recordUndo = true) {
     compTransform.reg.x = 0;
     compTransform.reg.y = Math.round(Math.max(rearLimit + regDim.l / 2, lowestBottom - gap - regDim.l / 2));
   }
+  asmApplyAllConstraints();
   computeGeometry(); selectComp(selectedCompKey, true); autoSaveLastState();
 }
 
-function onManualPosInput() { compTransform[selectedCompKey].x = parseFloat($("compPosX").value) || 0; compTransform[selectedCompKey].y = parseFloat($("compPosY").value) || 0; computeGeometry(); renderCAD(); autoSaveLastState(); }
-function nudgeComp(dx, dy) { pushUndoSnapshot(); compTransform[selectedCompKey].x = +(compTransform[selectedCompKey].x + dx).toFixed(1); compTransform[selectedCompKey].y = +(compTransform[selectedCompKey].y + dy).toFixed(1); computeGeometry(); selectComp(selectedCompKey, true); autoSaveLastState(); }
+function onManualPosInput() {
+  const tf = compTransform[selectedCompKey]; if (!tf) return;
+  const x = Number($("compPosX").value), y = Number($("compPosY").value);
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return; // input number boleh kosong sementara saat pengguna mengetik
+  tf.x = Math.max(-5000, Math.min(5000, x)); tf.y = Math.max(-5000, Math.min(5000, y));
+  asmApplyConstraints(selectedCompKey);
+  computeGeometry(); selectComp(selectedCompKey, true); renderCAD(); autoSaveLastState();
+}
+function nudgeComp(dx, dy) { pushUndoSnapshot(); compTransform[selectedCompKey].x = +(compTransform[selectedCompKey].x + dx).toFixed(1); compTransform[selectedCompKey].y = +(compTransform[selectedCompKey].y + dy).toFixed(1); asmApplyConstraints(selectedCompKey); computeGeometry(); selectComp(selectedCompKey, true); autoSaveLastState(); }
 function rotateSelectedComp() { pushUndoSnapshot(); compTransform[selectedCompKey].rot = (compTransform[selectedCompKey].rot + 90) % 360; computeGeometry(); selectComp(selectedCompKey, true); autoSaveLastState(); }
-function centerSelectedCompX() { pushUndoSnapshot(); compTransform[selectedCompKey].x = 0; computeGeometry(); selectComp(selectedCompKey, true); autoSaveLastState(); }
+function centerSelectedCompX() { pushUndoSnapshot(); compTransform[selectedCompKey].x = 0; asmApplyConstraints(selectedCompKey); computeGeometry(); selectComp(selectedCompKey, true); autoSaveLastState(); }
 function copyAutoSpacerToManualCoords() {
   const { hw, hl } = geom;
   const xPos = Math.max(12, hw - (geom.inboard ? geom.wellWidth : 0) - 7);
@@ -4467,7 +4680,7 @@ canvas.addEventListener("pointermove", e => {
       view.userAdjusted = true;
       const { w, h } = getViewportSize();
       const prevZoom = view.zoom;
-      const nextZoom = Math.max(0.5, Math.min(18, prevZoom * (pm.dist / view.pinchDist)));
+      const nextZoom = Math.max(0.25, Math.min(18, prevZoom * (pm.dist / view.pinchDist)));
       if (pinchMidLast) { view.panX += pm.mid.x - pinchMidLast.x; view.panY += pm.mid.y - pinchMidLast.y; }
       const cx = w / 2 + view.panX, cy = h / 2 + view.panY, scaleRatio = nextZoom / prevZoom;
       view.panX += (pm.mid.x - cx) * (1 - scaleRatio); view.panY += (pm.mid.y - cy) * (1 - scaleRatio);
@@ -4493,6 +4706,7 @@ canvas.addEventListener("pointermove", e => {
     }
     compTransform[view.dragTarget].x = nx;
     compTransform[view.dragTarget].y = ny;
+    asmApplyConstraints(view.dragTarget);
     computeGeometry(); selectComp(view.dragTarget, true);
   } else if (view.mode === "pan") {
     view.userAdjusted = true;
@@ -4596,6 +4810,11 @@ function chScaleIfSizeEdited() {
   customChassisPoly.forEach(q => { q.x = +(cx + (q.x - cx) * sx).toFixed(3); q.y = +(cy + (q.y - cy) * sy).toFixed(3); });
 }
 function chCommit(recenter = true) {
+  if (customChassisConstraints.length && chPolyValid(customChassisPoly)) {
+    const solved = gcSolveConstraints(customChassisPoly, customChassisConstraints);
+    if (solved.ok && chPolyValid(solved.points) && !lfPolySelfIntersects(solved.points)) customChassisPoly = solved.points.map(q => ({ x:+q.x.toFixed(3), y:+q.y.toFixed(3) }));
+    else showToast("⚠️ Edit belum memenuhi geometric constraint. Gunakan Terapkan atau koreksi constraint.");
+  }
   if (recenter) chRecenter();
   chSyncSizeInputs();
   dxfFreshStart = false;
@@ -4687,7 +4906,7 @@ function chFinishDraw() {
   if (poly.length < 3 || Math.abs(chPolyArea(poly)) < 100) { showToast("⚠️ Luas kontur terlalu kecil."); return; }
   if (lfPolySelfIntersects(poly)) { showToast(mm === "none" ? "⚠️ Garis kontur saling bersilangan. Hapus titik terakhir (Undo) lalu perbaiki." : "⚠️ Hasil mirror bersilangan: titik tidak boleh melewati sumbu simetri. Hapus titik terakhir (Undo) lalu perbaiki."); return; }
   pushUndoSnapshot();
-  customChassisPoly = poly; chSelPt = 0; chBlank = false;
+  customChassisPoly = poly; customChassisConstraints = []; chSelPt = 0; chBlank = false;
   $("chassisShape").value = "custom";
   cancelWallDraw();
   chCommit(true); fitView(true);
@@ -4695,17 +4914,97 @@ function chFinishDraw() {
 }
 function chResetToStandard() {
   pushUndoSnapshot();
-  customChassisPoly = null; chSelPt = -1; chSel = new Set();
+  customChassisPoly = null; customChassisConstraints = []; chSelPt = -1; chSel = new Set();
   $("chassisShape").value = "chamfer";
   onShapeSelect();
 }
+
+/* ---- 2D geometric constraints for custom chassis polyline ---- */
+const GC_TYPES = {
+  coincidence: "Coincident (titik sama)", horizontal: "Horizontal", vertical: "Vertical",
+  parallel: "Parallel", perpendicular: "Perpendicular", equal: "Equal length",
+  tangent: "Tangent (garis lurus)", dimension: "Driving dimension (panjang sisi)"
+};
+function gcWrapAngle(a) { while (a > Math.PI) a -= Math.PI * 2; while (a < -Math.PI) a += Math.PI * 2; return a; }
+function gcSeg(P, i) { const a=P[i], b=P[(i+1)%P.length], dx=b.x-a.x, dy=b.y-a.y; return {a,b,dx,dy,len:Math.hypot(dx,dy),angle:Math.atan2(dy,dx)}; }
+function gcSetSegAngle(seg, angle) { const h=seg.len/2, mx=(seg.a.x+seg.b.x)/2, my=(seg.a.y+seg.b.y)/2, dx=Math.cos(angle)*h, dy=Math.sin(angle)*h; seg.a.x=mx-dx; seg.a.y=my-dy; seg.b.x=mx+dx; seg.b.y=my+dy; }
+function gcResidual(P, c) {
+  const s1=gcSeg(P,c.a), s2=gcSeg(P,c.c);
+  if (c.type === "coincidence") return Math.hypot(P[c.a].x-P[c.c].x,P[c.a].y-P[c.c].y);
+  if (c.type === "horizontal") return Math.abs(s1.dy);
+  if (c.type === "vertical") return Math.abs(s1.dx);
+  if (c.type === "dimension") return Math.abs(s1.len-Number(c.value));
+  if (c.type === "equal") return Math.abs(s1.len-s2.len);
+  if (c.type === "parallel" || c.type === "tangent") return Math.abs(Math.sin(gcWrapAngle(s2.angle-s1.angle)))*Math.max(s1.len,s2.len,1);
+  if (c.type === "perpendicular") return Math.abs(Math.cos(s2.angle-s1.angle))*Math.max(s1.len,s2.len,1);
+  return Infinity;
+}
+function gcProject(P,c) {
+  const s1=gcSeg(P,c.a), s2=gcSeg(P,c.c);
+  if (c.type === "coincidence") { const x=(P[c.a].x+P[c.c].x)/2, y=(P[c.a].y+P[c.c].y)/2; P[c.a].x=P[c.c].x=x; P[c.a].y=P[c.c].y=y; return; }
+  if (c.type === "horizontal") { const y=(s1.a.y+s1.b.y)/2; s1.a.y=s1.b.y=y; return; }
+  if (c.type === "vertical") { const x=(s1.a.x+s1.b.x)/2; s1.a.x=s1.b.x=x; return; }
+  if (c.type === "dimension") { const target=Number(c.value), angle=s1.len>1e-9?s1.angle:0, h=target/2, mx=(s1.a.x+s1.b.x)/2, my=(s1.a.y+s1.b.y)/2, dx=Math.cos(angle)*h, dy=Math.sin(angle)*h; s1.a.x=mx-dx; s1.a.y=my-dy; s1.b.x=mx+dx; s1.b.y=my+dy; return; }
+  if (c.type === "equal") { const target=(s1.len+s2.len)/2; [s1,s2].forEach(s=>{ if(s.len>1e-9){const mx=(s.a.x+s.b.x)/2,my=(s.a.y+s.b.y)/2,h=target/2,ux=s.dx/s.len,uy=s.dy/s.len;s.a.x=mx-ux*h;s.a.y=my-uy*h;s.b.x=mx+ux*h;s.b.y=my+uy*h;} }); return; }
+  if (c.type === "parallel") { let d=gcWrapAngle(s2.angle-s1.angle); if(Math.abs(d)>Math.PI/2) d=gcWrapAngle(d-Math.PI); const mid=s1.angle+d/2; gcSetSegAngle(s1,mid); gcSetSegAngle(s2,mid); return; }
+  if (c.type === "tangent") {
+    const n=P.length, delta=gcWrapAngle(s2.angle-s1.angle), mid=s1.angle+delta/2, u=Math.cos(mid), v=Math.sin(mid);
+    if ((c.a+1)%n===c.c) { const x=P[c.c].x,y=P[c.c].y; s1.a.x=x-u*s1.len;s1.a.y=y-v*s1.len;s2.b.x=x+u*s2.len;s2.b.y=y+v*s2.len; }
+    else if ((c.c+1)%n===c.a) { const x=P[c.a].x,y=P[c.a].y; s2.a.x=x-u*s2.len;s2.a.y=y-v*s2.len;s1.b.x=x+u*s1.len;s1.b.y=y+v*s1.len; }
+    return;
+  }
+  if (c.type === "perpendicular") { let e=gcWrapAngle(s2.angle-s1.angle-Math.PI/2); const a1=s1.angle+e/2, a2=s2.angle-e/2; gcSetSegAngle(s1,a1); gcSetSegAngle(s2,a2); }
+}
+function gcSolveConstraints(points,constraints,maxIter=160,tol=0.01) {
+  const P=points.map(q=>({x:Number(q.x),y:Number(q.y)}));
+  if(P.length<3 || P.some(q=>!Number.isFinite(q.x)||!Number.isFinite(q.y))) return {ok:false,reason:"Geometri tidak valid."};
+  for(const c of constraints){ if(!c || !Object.hasOwn(GC_TYPES,c.type) || !Number.isInteger(c.a)||!Number.isInteger(c.c)||c.a<0||c.c<0||c.a>=P.length||c.c>=P.length) return {ok:false,reason:"Referensi constraint tidak valid."}; if(["parallel","perpendicular","equal","tangent"].includes(c.type) && c.a===c.c) return {ok:false,reason:"Constraint membutuhkan dua sisi berbeda."}; if(c.type==="tangent" && ( (c.a+1)%P.length!==c.c && (c.c+1)%P.length!==c.a )) return {ok:false,reason:"Tangent polyline hanya didukung untuk dua sisi yang bertemu pada satu vertex."}; if(c.type==="coincidence"&&c.a===c.c) return {ok:false,reason:"Pilih dua titik berbeda."}; if(c.type==="dimension"&&(!(Number(c.value)>0)||!Number.isFinite(Number(c.value)))) return {ok:false,reason:"Dimensi harus lebih besar dari nol."}; }
+  let residual=Infinity,iter=0;
+  for(;iter<maxIter;iter++){ for(const c of constraints) gcProject(P,c); residual=constraints.reduce((m,c)=>Math.max(m,gcResidual(P,c)),0); if(residual<=tol) break; }
+  return {ok:residual<=tol,points:P,residual,iterations:iter+1,reason:residual<=tol?"":`Constraint tidak konvergen (sisa ${residual.toFixed(3)} mm).`};
+}
+function gcRefreshUI() {
+  const a=$("gcPointA"), c=$("gcPointC"), list=$("gcConstraintList"), type=$("gcType"), val=$("gcValue");
+  if(!a||!c||!list) return;
+  const n=customChassisPoly&&customChassisPoly.length||0, opts=Array.from({length:n},(_,i)=>`<option value="${i}">P${i+1}</option>`).join(""), oldA=a.value,oldC=c.value;
+  a.innerHTML=opts;c.innerHTML=opts;if(n){a.value=String(Math.min(Number(oldA)||0,n-1));c.value=String(Math.min(Number(oldC)||Math.min(1,n-1),n-1));}
+  const t=type?type.value:"coincidence", one=["horizontal","vertical","dimension"].includes(t), coinc=t==="coincidence";
+  if(c)c.disabled=one;
+  const lab=$("gcPointCLabel");if(lab)lab.textContent=coinc?"Titik kedua":"Sisi kedua (mulai titik)";
+  const vr=$("gcValueRow");if(vr)vr.style.display=t==="dimension"?"block":"none";
+  list.innerHTML=(customChassisConstraints||[]).map((q,i)=>{const name=GC_TYPES[q.type]||q.type, detail=q.type==="coincidence"?`P${q.a+1} = P${q.c+1}`:["horizontal","vertical","dimension"].includes(q.type)?`P${q.a+1} → P${(q.a+1)%n+1}${q.type==="dimension"?` = ${q.value} mm`:""}`:`Sisi P${q.a+1}–P${(q.a+1)%n+1} ↔ P${q.c+1}–P${(q.c+1)%n+1}`;return `<div style="display:flex;justify-content:space-between;gap:6px;align-items:center;padding:5px 0;border-bottom:1px solid var(--border);font-size:11px;"><span><b>${name}</b><br><span style="color:var(--text-muted)">${detail}</span></span><button type="button" class="btn" style="padding:3px 7px;min-width:28px;" onclick="gcRemoveConstraint(${i})" aria-label="Hapus constraint ${i+1}">×</button></div>`;}).join("")||`<div style="font-size:11px;color:var(--text-muted)">Belum ada constraint.</div>`;
+}
+function gcTypeChanged(){gcRefreshUI();}
+function gcAddConstraint(){
+  if(!chPolyValid(customChassisPoly))return showToast("⚠️ Buat kontur sasis bebas terlebih dahulu.");
+  const type=$("gcType").value,a=Number($("gcPointA").value),c=Number($("gcPointC").value),value=type==="dimension"?Number($("gcValue").value):null;
+  const one=["horizontal","vertical","dimension"].includes(type);
+  if(!Number.isInteger(a)||a<0||a>=customChassisPoly.length||(!one&&(!Number.isInteger(c)||c<0||c>=customChassisPoly.length)))return showToast("⚠️ Pilihan titik/sisi tidak valid.");
+  if(!one&&a===c)return showToast("⚠️ Pilih referensi yang berbeda.");
+  if(type==="tangent" && ( (a+1)%customChassisPoly.length!==c && (c+1)%customChassisPoly.length!==a ))return showToast("⚠️ Tangent polyline harus memakai dua sisi yang bertemu pada satu titik.");
+  if(type==="dimension"&&(!(value>0)||!Number.isFinite(value)||value>2000))return showToast("⚠️ Dimensi harus 0–2000 mm.");
+  const item={type,a,c:one?a:c,value};
+  if(["parallel","perpendicular","equal","tangent"].includes(type)&&Math.hypot(customChassisPoly[(a+1)%customChassisPoly.length].x-customChassisPoly[a].x,customChassisPoly[(a+1)%customChassisPoly.length].y-customChassisPoly[a].y)<0.01)return showToast("⚠️ Sisi pertama terlalu pendek.");
+  pushUndoSnapshot();customChassisConstraints.push(item);gcRefreshUI();showToast("Constraint ditambahkan. Tekan Terapkan untuk menyelesaikan geometri.");autoSaveLastState();
+}
+function gcRemoveConstraint(i){if(!Number.isInteger(i)||!customChassisConstraints[i])return;pushUndoSnapshot();customChassisConstraints.splice(i,1);gcRefreshUI();autoSaveLastState();}
+function gcClearConstraints(){if(!customChassisConstraints.length)return;pushUndoSnapshot();customChassisConstraints=[];gcRefreshUI();autoSaveLastState();showToast("Semua geometric constraint dihapus.");}
+function gcApplyConstraints(){
+  if(!chPolyValid(customChassisPoly))return showToast("⚠️ Kontur sasis belum tersedia.");
+  if(!customChassisConstraints.length)return showToast("Belum ada constraint untuk diterapkan.");
+  const result=gcSolveConstraints(customChassisPoly,customChassisConstraints);
+  if(!result.ok)return showToast("⚠️ "+result.reason+" Periksa constraint yang saling bertentangan.");
+  if(!chPolyValid(result.points)||lfPolySelfIntersects(result.points)||Math.abs(chPolyArea(result.points))<100)return showToast("⚠️ Solusi membuat kontur invalid/bersilangan. Geometri tidak diubah.");
+  pushUndoSnapshot();customChassisPoly=result.points.map(q=>({x:+q.x.toFixed(3),y:+q.y.toFixed(3)}));chCommit(true);gcRefreshUI();showToast(`✓ ${customChassisConstraints.length} constraint diterapkan (${result.iterations} iterasi, residual ${result.residual.toFixed(3)} mm).`);
+}
+function gcClearForTopologyChange(){if(customChassisConstraints.length){customChassisConstraints=[];showToast("Constraint dihapus karena jumlah/urutan titik kontur berubah.");}}
 
 /* ---- Edit titik ---- */
 function chRefreshPointUI() {
   const sel = $("chPtSelect"), st = $("chStatus");
   if (!sel || !st) return;
   const ok = chPolyValid(customChassisPoly);
-  if (!ok) { sel.innerHTML = ""; st.textContent = chDrawActive ? "Mode gambar aktif…" : "Belum ada kontur. Tekan ✏️ Gambar Sasis."; return; }
+  if (!ok) { sel.innerHTML = ""; st.textContent = chDrawActive ? "Mode gambar aktif…" : "Belum ada kontur. Tekan ✏️ Gambar Sasis."; gcRefreshUI(); return; }
   if (chSelPt < 0 || chSelPt >= customChassisPoly.length) chSelPt = Math.max(0, Math.min(chSelPt, customChassisPoly.length - 1));
   sel.innerHTML = customChassisPoly.map((q, i) => `<option value="${i}" ${i === chSelPt ? "selected" : ""}>P${i + 1}  (${q.x.toFixed(1)}, ${q.y.toFixed(1)})</option>`).join("");
   const q = customChassisPoly[chSelPt];
@@ -4713,7 +5012,7 @@ function chRefreshPointUI() {
   if (q && document.activeElement !== $("chPtY")) $("chPtY").value = q.y;
   const bb = chPolyBBox(customChassisPoly), bad = lfPolySelfIntersects(customChassisPoly);
   st.textContent = `${customChassisPoly.length} titik${chSel.size ? " (" + chSel.size + " dipilih)" : ""} • ${(bb.x1 - bb.x0).toFixed(1)} × ${(bb.y1 - bb.y0).toFixed(1)} mm • luas ${(Math.abs(chPolyArea(customChassisPoly)) / 100).toFixed(1)} cm²`
-    + (bad ? " • ⚠️ garis kontur bersilangan, perbaiki posisi titik." : " • Coakan ban otomatis dibuat di tepi kontur yang sejajar sumbu roda (X = ±lebar/2).");
+    + (bad ? " • ⚠️ garis kontur bersilangan, perbaiki posisi titik." : " • Coakan ban otomatis dibuat di tepi kontur yang sejajar sumbu roda (X = ±lebar/2)."), gcRefreshUI();
 }
 function chSelectPoint(v) { chSelPt = parseInt(v) || 0; chSel = new Set([chSelPt]); chRefreshPointUI(); renderCAD(); }
 function chPtInput() {
@@ -4728,6 +5027,7 @@ function chInsertPoint() {
   if (!chPolyValid(customChassisPoly)) return;
   pushUndoSnapshot();
   const a = customChassisPoly[chSelPt], b = customChassisPoly[(chSelPt + 1) % customChassisPoly.length];
+  gcClearForTopologyChange();
   customChassisPoly.splice(chSelPt + 1, 0, { x: +((a.x + b.x) / 2).toFixed(3), y: +((a.y + b.y) / 2).toFixed(3) });
   chSelPt += 1; chSel = new Set([chSelPt]); chCommit(false);
   showToast("＋ Titik disisipkan di tengah sisi. Seret ke posisi yang diinginkan.");
@@ -4744,6 +5044,7 @@ function chApplyEdit(newPts, msg) {
   const poly = chCleanPoly(newPts);
   if (poly.length < 3 || Math.abs(chPolyArea(poly)) < 100) { showToast("⚠️ Hasil edit terlalu kecil / kurang dari 3 titik. Dibatalkan."); return false; }
   pushUndoSnapshot();
+  if (poly.length !== customChassisPoly.length) gcClearForTopologyChange();
   customChassisPoly = poly; chSel = new Set(); chSelPt = Math.min(Math.max(chSelPt, 0), poly.length - 1);
   chCommit(true);
   showToast(lfPolySelfIntersects(poly) ? "⚠️ Hasil edit membuat garis kontur bersilangan. Perbaiki atau Undo." : msg);
@@ -4810,6 +5111,7 @@ function chPointerDown(wPos, multiKey) {
     if (mi >= 0 && !multi) {   // titik tengah sisi = sisip titik baru
       pushUndoSnapshot();
       const a = P[mi], b = P[(mi + 1) % n];
+      gcClearForTopologyChange();
       P.splice(mi + 1, 0, { x: +((a.x + b.x) / 2).toFixed(3), y: +((a.y + b.y) / 2).toFixed(3) });
       best = mi + 1; chSel = new Set([best]);
     } else {
@@ -4925,7 +5227,7 @@ function drawCustomChassisOverlay() {
    ============================================================================ */
 function openSaveAsModal() { $("saveProjectNameInput").value = currentProjectName; $("saveAsModal").classList.add("show"); }
 function closeModals() {
-  ["cuttingListModal","saveAsModal","openDesignModal","cloudModal","bomModal","fastenerModal","kerfModal","nestModal","helpModal","designCheckModal"].forEach(id => { const el = $(id); if (el) el.classList.remove("show"); });
+  ["cuttingListModal","saveAsModal","openDesignModal","cloudModal","bomModal","fastenerModal","kerfModal","nestModal","helpModal","designCheckModal","productionGateModal","productionConfirmModal"].forEach(id => { const el = $(id); if (el) el.classList.remove("show"); });
   if (auditTimer) { clearInterval(auditTimer); auditTimer = null; }
 }
 function getSavedLibrary() { try { const raw = localStorage.getItem(STORAGE_LIBRARY_KEY); return raw ? JSON.parse(raw) : []; } catch (e) { return []; } }
@@ -5496,6 +5798,7 @@ function collectNestParts() {
   mk("CH-01", "CUT_OUTER", "CUT_INNER", "DRILL", getChassisPolygon(false), [...getWeightReductionPolygons(), ...getZipTiePolygons()], getAllDrillHoles().filter(h => !h.isUpper));
   const up = getStackedUpperDeckData();
   if (up && up.upperPoly && up.upperPoly.length >= 3) mk("CH-02", "UPPER_CUT_OUTER", "UPPER_CUT_INNER", "UPPER_DRILL", up.upperPoly, up.cutouts || [], up.upperHoles || []);
+  try { if (state.motor && state.motor.onPad) getMezzPads().forEach((pd, i) => { if (!pd.poly || pd.poly.length < 3) return; const hs = (pd.holes || []).map(h => ({ x: h.x, y: h.y, d: h.d })).concat((pd.spacers || []).map(sp => ({ x: sp.x, y: sp.y, d: pd.spacerHoleD || 3.2 }))); mk("PD-" + (pd.label || (i + 1)), "MEZZ_CUT_OUTER", "MEZZ_CUT_INNER", "MEZZ_DRILL", pd.poly, (pd.cutouts || []).filter(q => q && q.length >= 3), hs); }); } catch (e) {}
   try { buildWall2DCuttingParts().forEach(pt => mk(pt.code + (pt.label ? " " + pt.label : ""), WALL_DXF_LAYERS.outer, WALL_DXF_LAYERS.inner, WALL_DXF_LAYERS.drill, pt.outer, pt.inner, pt.drills, [{ label: pt.label, lp: pt.labelPos }])); } catch (e) {}
   parts.forEach(pt => { const xs = [], ys = []; pt.outer.forEach(q => { xs.push(q.x); ys.push(q.y); }); pt.minX = Math.min(...xs); pt.maxX = Math.max(...xs); pt.minY = Math.min(...ys); pt.maxY = Math.max(...ys); pt.w = pt.maxX - pt.minX; pt.h = pt.maxY - pt.minY; });
   return parts;
@@ -5544,19 +5847,35 @@ function nestSummaryText(r) {
 function refreshNestModal() { try { $("nestSummary").textContent = nestSummaryText(computeNesting()); } catch (e) { $("nestSummary").textContent = "Gagal menghitung: " + e.message; } }
 function openNestModal() { refreshNestModal(); $("nestModal").classList.add("show"); }
 function copyNestSummary() { navigator.clipboard?.writeText($("nestSummary").textContent); showToast("📋 Ringkasan nesting disalin!"); }
+function nestTransformPoint(pt, placement, point) {
+  const dx = point.x - pt.minX, dy = point.y - pt.minY;
+  return placement.rot
+    ? { x: placement.sheet * (placement.sheetW + 40) + placement.x + dy, y: placement.y + (pt.w - dx) }
+    : { x: placement.sheet * (placement.sheetW + 40) + placement.x + dx, y: placement.y + dy };
+}
+function nestingExportReadiness(result) {
+  if (!result || !Array.isArray(result.placed) || !Array.isArray(result.unfit)) return { ok: false, reason: "Hasil nesting tidak valid." };
+  if (!result.placed.length) return { ok: false, reason: "Tidak ada komponen yang berhasil ditempatkan." };
+  if (result.unfit.length) return { ok: false, reason: `${result.unfit.length} komponen tidak muat: ${result.unfit.join(", ")}. Ubah ukuran lembar atau pengaturan jarak sebelum ekspor.` };
+  return { ok: true, reason: "" };
+}
 function exportNestDXF() {
-  const r = computeNesting(), lines = ["0","SECTION","2","ENTITIES"];
+  const r = computeNesting();
+  const readiness = nestingExportReadiness(r);
+  if (!readiness.ok) { showToast("⚠️ DXF nesting dibatalkan: " + readiness.reason); return; }
+  const lines = ["0","SECTION","2","ENTITIES"];
   const seg = (a, b, layer, col) => lines.push("0","LINE","8",layer,"62",String(col),"10",a.x.toFixed(3),"20",a.y.toFixed(3),"30","0","11",b.x.toFixed(3),"21",b.y.toFixed(3),"31","0");
   const poly = (pts, layer, col) => { for (let i = 0; i < pts.length; i++) seg(pts[i], pts[(i + 1) % pts.length], layer, col); };
   const text = (x, y, h, t, layer, col) => lines.push("0","TEXT","8",layer,"62",String(col),"10",x.toFixed(3),"20",y.toFixed(3),"30","0","40",h.toFixed(3),"1",t,"72","0","73","0");
   for (let i = 0; i < r.sheets; i++) { const ox = i * (r.W + 40); poly([{ x: ox, y: 0 }, { x: ox + r.W, y: 0 }, { x: ox + r.W, y: r.H }, { x: ox, y: r.H }], "SHEET", 8); text(ox + 2, r.H + 3, 3, `Lembar ${i + 1} (${r.W}x${r.H})`, "SHEET", 8); }
   r.placed.forEach(pl => {
-    const pt = pl.pt, ox = pl.sheet * (r.W + 40);
-    const tf = q => { const dx = q.x - pt.minX, dy = q.y - pt.minY; return pl.rot ? { x: ox + pl.x + dy, y: pl.y + (pt.w - dx) } : { x: ox + pl.x + dx, y: pl.y + dy }; };
+    const pt = pl.pt;
+    const tf = q => nestTransformPoint(pt, { ...pl, sheetW: r.W }, q);
     poly(pt.outer.map(tf), pt.outerLayer, 1);
     pt.inner.forEach(q => poly(q.map(tf), pt.innerLayer, 4));
     pt.holes.forEach(h => { const c = tf(h); lines.push("0","CIRCLE","8",pt.drillLayer,"62","2","10",c.x.toFixed(3),"20",c.y.toFixed(3),"30","0","40",h.r.toFixed(3)); });
-    text(ox + pl.x, pl.y + pl.h + 1, 2.5, pt.code + (pl.rot ? " R90" : ""), "PART_LABEL", 5);
+    const sheetOffsetX = pl.sheet * (r.W + 40);
+    text(sheetOffsetX + pl.x, pl.y + pl.h + 1, 2.5, pt.code + (pl.rot ? " R90" : ""), "PART_LABEL", 5);
   });
   lines.push("0","ENDSEC","0","EOF");
   triggerDownload(new Blob([lines.join("\n")], { type: "application/dxf" }), `${currentProjectName.replace(/[^a-zA-Z0-9_-]/g, "_")}_nesting.dxf`);
@@ -5564,10 +5883,128 @@ function exportNestDXF() {
 }
 
 // ===== Kerf & lembar uji =====
-function getKerfMm() { const v = Number(state && state.kerfMm); return Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 0; }
+function getKerfMm() { const v = Number(state && state.kerfMm); return Number.isFinite(v) ? Math.min(3, Math.max(0, v)) : 0; }
 function onKerfPresetChange() { const v = $("kerfPreset").value; if (v !== "custom") { $("kerfMm").value = v; } onParamChange(); }
-function onKerfInput() { const k = parseFloat($("kerfMm").value) || 0, sel = $("kerfPreset"); const m = [...sel.options].find(o => o.value !== "custom" && Math.abs(parseFloat(o.value) - k) < 1e-6); sel.value = m ? m.value : "custom"; onParamChange(); }
-function openKerfModal() { $("kerfModal").classList.add("show"); }
+function onKerfInput() { const k = parseFloat($("kerfMm").value) || 0, sel = $("kerfPreset"); const m = [...sel.options].find(o => o.value !== "custom" && Math.abs(parseFloat(o.value) - k) < 1e-6); sel.value = m ? m.value : "custom"; onParamChange(); try { updateKerfMeasuredHint(); } catch (e) {} }
+function openKerfModal() {
+  try { syncKerfMeasuredFieldsFromMeta(); updateKerfMeasuredHint(); } catch (e) {}
+  $("kerfModal").classList.add("show");
+}
+
+/** Baca / tulis kerf terukur ke designMeta.production */
+function ensureProductionMeta() {
+  if (typeof designMeta === "undefined" || !designMeta) return null;
+  if (!designMeta.production) {
+    designMeta.production = { couponGeneratedAt: null, couponMeasuredAt: null, lastGateLevel: null, lastGateScore: null, lastGateAt: null, material: "", machine: "", measuredKerf: null };
+  }
+  return designMeta.production;
+}
+
+function syncKerfMeasuredFieldsFromMeta() {
+  const prod = ensureProductionMeta();
+  const measuredEl = $("kerfMeasuredMm");
+  const noteEl = $("kerfMaterialNote");
+  if (!measuredEl) return;
+  if (prod && prod.measuredKerf != null && Number.isFinite(+prod.measuredKerf)) {
+    measuredEl.value = (+prod.measuredKerf).toFixed(2);
+  } else {
+    measuredEl.value = "";
+  }
+  if (noteEl) {
+    const parts = [];
+    if (prod && prod.material) parts.push(prod.material);
+    if (prod && prod.machine) parts.push(prod.machine);
+    noteEl.value = parts.join(" · ");
+  }
+}
+
+function onKerfMeasuredInput() {
+  const prod = ensureProductionMeta();
+  if (!prod) return;
+  const raw = $("kerfMeasuredMm") ? parseFloat($("kerfMeasuredMm").value) : NaN;
+  if (Number.isFinite(raw) && raw >= 0) {
+    prod.measuredKerf = Math.min(3, Math.max(0, raw));
+    prod.couponMeasuredAt = prod.couponGeneratedAt ? new Date().toISOString() : null;
+  } else {
+    prod.measuredKerf = null;
+    prod.couponMeasuredAt = null;
+  }
+  const note = ($("kerfMaterialNote") && $("kerfMaterialNote").value || "").trim();
+  if (note) {
+    const parts = note.split("·").map(s => s.trim()).filter(Boolean);
+    prod.material = parts[0] || note;
+    prod.machine = parts[1] || "";
+  } else {
+    prod.material = "";
+    prod.machine = "";
+  }
+  try { autoSaveLastState(); } catch (e) {}
+  try { updateKerfMeasuredHint(); } catch (e) {}
+  try { updateProductionGateBadge(); } catch (e) {}
+}
+
+function applyMeasuredKerfToActive() {
+  const prod = ensureProductionMeta();
+  let mk = prod && prod.measuredKerf != null ? +prod.measuredKerf : NaN;
+  if (!Number.isFinite(mk)) {
+    mk = $("kerfMeasuredMm") ? parseFloat($("kerfMeasuredMm").value) : NaN;
+  }
+  if (!Number.isFinite(mk) || mk < 0) {
+    showToast("Isi kerf terukur dulu (hasil ukur coupon)");
+    return;
+  }
+  mk = Math.min(3, Math.max(0, mk));
+  if ($("kerfMm")) $("kerfMm").value = mk.toFixed(2);
+  if ($("kerfPreset")) $("kerfPreset").value = "custom";
+  if (prod) {
+    prod.measuredKerf = mk;
+    prod.couponMeasuredAt = prod.couponGeneratedAt ? (prod.couponMeasuredAt || new Date().toISOString()) : null;
+  }
+  onParamChange();
+  try { updateKerfMeasuredHint(); } catch (e) {}
+  showToast(`Kerf aktif diset ke ${mk.toFixed(2)} mm (terukur)`);
+}
+
+function clearMeasuredKerf() {
+  const prod = ensureProductionMeta();
+  if (prod) { prod.measuredKerf = null; prod.couponMeasuredAt = null; }
+  if ($("kerfMeasuredMm")) $("kerfMeasuredMm").value = "";
+  try { autoSaveLastState(); } catch (e) {}
+  try { updateKerfMeasuredHint(); } catch (e) {}
+  try { updateProductionGateBadge(); } catch (e) {}
+  showToast("Kerf terukur dihapus");
+}
+
+function updateKerfMeasuredHint() {
+  const hint = $("kerfMeasuredHint");
+  if (!hint) return;
+  const prod = ensureProductionMeta();
+  const active = getKerfMm();
+  const mk = prod && prod.measuredKerf != null && Number.isFinite(+prod.measuredKerf) ? +prod.measuredKerf : null;
+  const coupon = prod && prod.couponGeneratedAt;
+  const parts = [];
+  if (mk != null) {
+    const diff = Math.abs(mk - active);
+    if (diff <= 0.02) parts.push(`Terukur ${mk.toFixed(2)} mm ≈ aktif ${active.toFixed(2)} mm (selisih ${diff.toFixed(2)}) — cocok.`);
+    else parts.push(`Terukur ${mk.toFixed(2)} mm, aktif ${active.toFixed(2)} mm (selisih ${diff.toFixed(2)} mm). Klik "Pakai terukur → aktif" atau sesuaikan.`);
+  } else {
+    parts.push("Belum ada kerf terukur. Potong Lembar Uji, ukur, lalu isi kolom di atas.");
+  }
+  if (coupon) {
+    try {
+      const d = new Date(coupon);
+      parts.push(`Coupon terakhir digenerate: ${d.toLocaleString("id-ID")}.`);
+    } catch (e) { parts.push("Coupon sudah pernah digenerate."); }
+    if (mk != null && prod.couponMeasuredAt) {
+      parts.push("Hasil ukur kerf sudah dicatat.");
+    } else {
+      parts.push("Coupon belum memiliki hasil ukur kerf terverifikasi.");
+    }
+  } else {
+    parts.push("Coupon belum digenerate untuk desain ini.");
+  }
+  hint.textContent = parts.join(" ");
+}
 // offset poligon (miring-miter): d > 0 = keluar. Dipakai hanya untuk kerf kecil (≤ 1 mm)
 function offsetPolygonMm(pts, d) {
   const n = pts.length; if (n < 3 || !d) return pts.slice();
@@ -5594,6 +6031,21 @@ function kerfAdjustPoly(pts, layer) {
   if (KERF_INNER_LAYERS.includes(layer)) return offsetPolygonMm(pts, -k / 2);
   return pts;
 }
+function auditKerfOffsetPolygon(pts, layer) {
+  if (!Array.isArray(pts) || pts.length < 3) return { ok: false, reason: "poligon sumber kurang dari 3 titik" };
+  if (lfPolySelfIntersects(pts)) return { ok: false, reason: "poligon sumber degeneratif atau berpotongan" };
+  const adjusted = kerfAdjustPoly(pts, layer);
+  if (!Array.isArray(adjusted) || adjusted.length !== pts.length || adjusted.some(p => !p || !Number.isFinite(p.x) || !Number.isFinite(p.y))) {
+    return { ok: false, reason: "hasil offset menghasilkan koordinat tidak valid" };
+  }
+  if (lfPolySelfIntersects(adjusted)) return { ok: false, reason: "hasil offset berpotongan, menyentuh diri sendiri, atau runtuh" };
+  const sourceArea = lfPolySignedArea(pts), adjustedArea = lfPolySignedArea(adjusted);
+  if (sourceArea * adjustedArea <= 0 || Math.abs(adjustedArea) < 1e-6) return { ok: false, reason: "offset membalik orientasi atau menghilangkan luas poligon" };
+  let minEdge = Infinity;
+  for (let i = 0; i < adjusted.length; i++) minEdge = Math.min(minEdge, Math.hypot(adjusted[i].x - adjusted[(i + 1) % adjusted.length].x, adjusted[i].y - adjusted[(i + 1) % adjusted.length].y));
+  if (minEdge < 0.05) return { ok: false, reason: `sisi hasil offset terlalu pendek (${minEdge.toFixed(3)} mm)` };
+  return { ok: true, adjusted, minEdge, area: adjustedArea };
+}
 function kerfCircleR(r) { const k = getKerfMm(); return (k && state.kerfHoles) ? Math.max(0.05, r - k / 2) : r; }
 
 function exportKerfCoupon() {
@@ -5615,6 +6067,7 @@ function exportKerfCoupon() {
   lines.push("0","ENDSEC","0","EOF");
   triggerDownload(new Blob([lines.join("\n")], { type: "application/dxf" }), `${currentProjectName.replace(/[^a-zA-Z0-9_-]/g, "_")}_lembar_uji.dxf`);
   showToast(`🧪 Lembar uji diekspor (tebal ${th} mm, kerf ${k} mm). Potong, lalu pilih clearance yang pas.`);
+  try { markCouponGenerated(); } catch (e) {}
 }
 
 function triggerDownload(blob, filename) {
@@ -5723,6 +6176,17 @@ function exportSVG1to1() {
   triggerDownload(new Blob([svg], { type: "image/svg+xml" }), `${currentProjectName.replace(/[^a-zA-Z0-9_-]/g, "_")}_1to1.svg`);
   showToast("🖨️ File SVG Skala 1:1 berhasil diekspor!");
 }
+
+/* ---- Production Gate wrappers (dipakai dari menu & modal) ---- */
+function doExportDXF() { guardedExport(() => exportDXF()); }
+function doExportNestDXF() { guardedExport(() => exportNestDXF()); }
+function doExportSVG1to1() { guardedExport(() => exportSVG1to1()); }
+function doExportDrawingSheet() { guardedExport(() => exportDrawingSheet()); }
+function doExportKerfCoupon() {
+  // Lembar uji selalu diizinkan (bahkan level 0) agar user bisa test kerf
+  try { exportKerfCoupon(); } catch (e) { console.error(e); showToast("Export lembar uji gagal"); }
+}
+
 // ===== Daftar baut & checklist rakit (dihitung dari desain; ukuran baut adalah usulan) =====
 function boltSizeForHole(d) { return d <= 2.2 ? "M2" : d <= 3.6 ? "M3" : d <= 4.6 ? "M4" : "M5"; }
 function computeFastenerList() {
@@ -5834,7 +6298,7 @@ function newDesign() {
   pushUndoSnapshot(); verticalWalls = []; selectedWallId = null; refreshWallSelect(); updateWallStatus();
   applyPreset("soccer_4wd");   // reset semua parameter ke nilai awal
   // Kanvas kosong: hanya sumbu X dan Y sebagai acuan garis tengah. Pengguna menggambar sasis sendiri atau memilih layout/preset.
-  customChassisPoly = null; chSelPt = -1; chBlank = true;
+  customChassisPoly = null; customChassisConstraints = []; chSelPt = -1; chBlank = true;
   $("chassisShape").value = "custom"; $("presetSelect").value = "custom";
   readInputs(); computeGeometry(); view.panX = 0; view.panY = 0; view.zoom = Math.min(4, view.zoom || 2); chRefreshPointUI();
   startChassisDraw();
@@ -5850,6 +6314,285 @@ function auditPointInPoly(pt, poly) {
     if ((a.y > pt.y) !== (b.y > pt.y) && pt.x < ((b.x - a.x) * (pt.y - a.y)) / (b.y - a.y) + a.x) inside = !inside;
   }
   return inside;
+}
+
+/* =====================================================================
+   PRODUCTION GATE — gerbang kesiapan potong sebelum export produksi
+   ===================================================================== */
+const CRITICAL_IDS = new Set([
+  "shape", "motor", "wallholes", "elec", "wc", "ball", "mezz", "wall", "sumoLimit", "role", "kerf"
+]);
+const IMPORTANT_WARN_IDS = new Set([
+  "gc", "cog", "tip", "cur", "volt", "stiff", "stack", "upslot", "kerf"
+]);
+
+/**
+ * Evaluasi kesiapan produksi berdasarkan hasil runDesignAudit().
+ * level 0 = Belum Layak (ada fail kritis), 1 = Perlu Revisi, 2 = Siap Potong
+ */
+function evaluateProductionGate() {
+  const results = runDesignAudit();
+  // Semua status FAIL adalah blocking. Jangan bergantung pada daftar ID yang mudah tertinggal.
+  const blockingFails = results.filter(r => r.status === "fail");
+  const criticalFails = blockingFails; // kompatibilitas dengan UI / handler versi sebelumnya
+  const importantWarns = results.filter(r => IMPORTANT_WARN_IDS.has(r.id) && r.status === "warn");
+  const allWarns = results.filter(r => r.status === "warn");
+  const fails = blockingFails.length;
+  const warns = allWarns.length;
+  const score = Math.max(0, 100 - fails * 20 - warns * 7);
+
+  let level = 2;
+  if (blockingFails.length > 0) level = 0;
+  else if (allWarns.length > 0 || score < 90) level = 1;
+
+  const extras = [];
+  if (state && state.thickness < 2.5) extras.push("Tebal material < 2,5 mm berisiko untuk sasis kompetisi");
+  if ((verticalWalls || []).some(w => (parseFloat(w.height) || 0) < 15 && w.visible !== false)) {
+    extras.push("Ada dinding < 15 mm — periksa kekakuan");
+  }
+
+  const prod = ensureProductionMeta();
+  if (!prod || !prod.couponGeneratedAt) {
+    extras.push("Lembar Uji Kerf belum digenerate.");
+  } else if (prod.measuredKerf == null || !Number.isFinite(+prod.measuredKerf) || !prod.couponMeasuredAt) {
+    extras.push("Lembar Uji Kerf sudah digenerate, tetapi hasil pengukuran kerf belum dicatat.");
+  }
+  if (level === 2 && extras.length) level = 1;
+
+  const labels = ["Belum Layak", "Perlu Revisi", "Siap Potong"];
+  const messages = [
+    `Ekspor diblokir: ditemukan ${blockingFails.length} kegagalan geometri/produksi yang harus diperbaiki.`,
+    `Desain dapat diekspor setelah konfirmasi, tetapi masih ada ${allWarns.length} peringatan dan/atau catatan kalibrasi.`,
+    "Desain lulus seluruh pemeriksaan dan persyaratan kalibrasi yang tercatat. Siap untuk produksi."
+  ];
+
+  return {
+    level, label: labels[level], score,
+    criticalFails, blockingFails, importantWarns, allWarns,
+    allResults: results,
+    canExport: blockingFails.length === 0,
+    requiresConfirm: level === 1,
+    message: messages[level], extras
+  };
+}
+
+function updateProductionGateBadge() {
+  const badge = $("productionGateBadge");
+  if (!badge) return;
+  let gate;
+  try { gate = evaluateProductionGate(); } catch (e) { return; }
+  badge.className = "gate-badge gate-" + gate.level;
+  const labelEl = $("gateLabel");
+  const scoreEl = $("gateScore");
+  if (labelEl) labelEl.textContent = gate.label;
+  if (scoreEl) scoreEl.textContent = gate.score;
+  badge.title = gate.message + (gate.extras.length ? "\n• " + gate.extras.join("\n• ") : "");
+  if (typeof designMeta !== "undefined" && designMeta) {
+    designMeta.production = designMeta.production || {};
+    designMeta.production.lastGateLevel = gate.level;
+    designMeta.production.lastGateScore = gate.score;
+    designMeta.production.lastGateAt = new Date().toISOString();
+  }
+}
+
+function guardedExport(exportFn, opts = {}) {
+  let gate;
+  try { gate = evaluateProductionGate(); } catch (e) {
+    showToast("Gagal mengevaluasi Production Gate");
+    return;
+  }
+  updateProductionGateBadge();
+
+  if (gate.level === 0) {
+    openProductionGateModal(gate);
+    showToast("Export diblokir: masih ada masalah kritis");
+    return;
+  }
+  if (gate.level === 1 && !opts.force) {
+    openProductionConfirmModal(gate, () => {
+      try { exportFn(); } catch (err) { console.error(err); showToast("Export gagal"); }
+    });
+    return;
+  }
+  try { exportFn(); } catch (err) { console.error(err); showToast("Export gagal"); }
+}
+
+function openProductionGateModal(gate) {
+  closeModals();
+  const body = $("prodGateBody");
+  const title = $("prodGateTitle");
+  const msg = $("prodGateMessage");
+  const scoreEl = $("prodGateScore");
+  if (!body) return;
+  if (title) title.textContent = "Production Gate — " + (gate ? gate.label : "Belum Layak");
+  if (msg) msg.textContent = gate ? gate.message : "";
+  if (scoreEl) scoreEl.textContent = gate ? gate.score + "/100" : "—";
+
+  const items = (gate && (gate.blockingFails || gate.criticalFails)) || [];
+  body.innerHTML = items.length
+    ? items.map((r, idx) => {
+        const fixes = (r.fixes || []).map((f, fi) =>
+          `<button type="button" class="btn-autofix" onclick="applyAuditFixFromGate(${idx},${fi})">🔧 ${f.label}</button>`
+        ).join("");
+        return `<div class="audit-item st-fail"><div class="audit-item-head"><span>${r.title}</span><span class="audit-badge fail">GAGAL</span></div><div class="audit-item-desc">${r.desc}</div>${fixes ? `<div class="audit-fix-row">${fixes}</div>` : ""}</div>`;
+      }).join("")
+    : `<div class="spec-box">Tidak ada kegagalan yang memblokir ekspor.</div>`;
+
+  window._lastGate = gate;
+  $("productionGateModal").classList.add("show");
+}
+
+function openProductionConfirmModal(gate, onConfirm) {
+  closeModals();
+  const body = $("prodConfirmBody");
+  const msg = $("prodConfirmMessage");
+  if (msg) msg.textContent = gate ? gate.message : "";
+  const warns = (gate && (gate.allWarns || gate.importantWarns)) || [];
+  const extras = (gate && gate.extras) || [];
+  let html = "";
+  if (warns.length) {
+    html += warns.map(r => `<div class="audit-item st-warn"><div class="audit-item-head"><span>${r.title}</span><span class="audit-badge warn">PERINGATAN</span></div><div class="audit-item-desc">${r.desc}</div></div>`).join("");
+  }
+  if (extras.length) {
+    html += `<div class="spec-box" style="margin-top:8px;"><b>Catatan tambahan:</b><ul style="margin:4px 0 0 16px;padding:0;">${extras.map(e => `<li>${e}</li>`).join("")}</ul></div>`;
+  }
+  if (body) body.innerHTML = html || `<div class="spec-box">Tidak ada peringatan penting.</div>`;
+
+  const chk = $("prodConfirmCheck");
+  if (chk) chk.checked = false;
+  const btn = $("prodConfirmExportBtn");
+  if (btn) {
+    btn.disabled = true;
+    btn.onclick = () => {
+      closeModals();
+      if (typeof onConfirm === "function") onConfirm();
+    };
+  }
+  $("productionConfirmModal").classList.add("show");
+}
+
+function onProdConfirmCheckChange() {
+  const chk = $("prodConfirmCheck");
+  const btn = $("prodConfirmExportBtn");
+  if (btn) btn.disabled = !(chk && chk.checked);
+}
+
+function applyAuditFixFromGate(resIdx, fixIdx) {
+  const gate = window._lastGate;
+  const failures = gate && (gate.blockingFails || gate.criticalFails);
+  if (!failures || !failures[resIdx]) return;
+  const fix = (failures[resIdx].fixes || [])[fixIdx];
+  if (fix && typeof fix.fn === "function") {
+    try { fix.fn(); } catch (e) { console.error(e); }
+    showToast("Perbaikan diterapkan");
+    setTimeout(() => {
+      const g = evaluateProductionGate();
+      updateProductionGateBadge();
+      if (g.level === 0) openProductionGateModal(g);
+      else { closeModals(); showToast("Masalah kritis teratasi — " + g.label); }
+    }, 200);
+  }
+}
+
+function openProductionGateFromBadge() {
+  const gate = evaluateProductionGate();
+  updateProductionGateBadge();
+  if (gate.level === 0) openProductionGateModal(gate);
+  else openProductionGateModal(gate);
+}
+
+function markCouponGenerated() {
+  if (typeof designMeta === "undefined" || !designMeta) return;
+  designMeta.production = designMeta.production || {};
+  designMeta.production.couponGeneratedAt = new Date().toISOString();
+  designMeta.production.couponMeasuredAt = null;
+  designMeta.production.measuredKerf = null;
+  if ($("kerfMeasuredMm")) $("kerfMeasuredMm").value = "";
+  try { updateKerfMeasuredHint(); } catch (e) {}
+  try { updateProductionGateBadge(); } catch (e) {}
+  try { autoSaveLastState(); } catch (e) {}
+}
+
+/* Engineering screening helpers: geometric checks only, not FEA/material certification. */
+function robocadPointSegmentDistance2D(p, a, b) {
+  if (![p && p.x, p && p.y, a && a.x, a && a.y, b && b.x, b && b.y].every(Number.isFinite)) return Infinity;
+  const dx = b.x - a.x, dy = b.y - a.y, l2 = dx * dx + dy * dy;
+  if (l2 < 1e-12) return Math.hypot(p.x - a.x, p.y - a.y);
+  const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / l2));
+  return Math.hypot(p.x - a.x - t * dx, p.y - a.y - t * dy);
+}
+function robocadPointInPolygon2D(p, poly) {
+  if (!p || !Number.isFinite(p.x) || !Number.isFinite(p.y) || !Array.isArray(poly) || poly.length < 3) return false;
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const a = poly[j], b = poly[i];
+    if (robocadPointSegmentDistance2D(p, a, b) < 1e-7) return true;
+    if ((a.y > p.y) !== (b.y > p.y) && p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x) inside = !inside;
+  }
+  return inside;
+}
+function robocadHoleEdgeLigament(hole, poly) {
+  if (!hole || !Number.isFinite(hole.x) || !Number.isFinite(hole.y) || !Number.isFinite(hole.d) || hole.d <= 0 || !Array.isArray(poly) || poly.length < 3) return { valid: false, outside: true, ligament: NaN };
+  if (!robocadPointInPolygon2D(hole, poly)) return { valid: true, outside: true, ligament: -hole.d / 2 };
+  let edge = Infinity;
+  for (let i = 0; i < poly.length; i++) edge = Math.min(edge, robocadPointSegmentDistance2D(hole, poly[i], poly[(i + 1) % poly.length]));
+  return { valid: Number.isFinite(edge), outside: false, ligament: edge - hole.d / 2 };
+}
+function robocadAuditHoleLigaments(holes, poly, minLigament = 1.5) {
+  const unique = new Map(), results = [];
+  (Array.isArray(holes) ? holes : []).forEach(h => {
+    if (!h || h.isMezz || h.isUpper) return; // holes belonging to a separate pad/deck are not holes in the main plate
+    const key = [Number(h.x).toFixed(3), Number(h.y).toFixed(3), Number(h.d).toFixed(3)].join('|');
+    if (unique.has(key)) return;
+    unique.set(key, true);
+    const r = robocadHoleEdgeLigament(h, poly);
+    if (r.valid && (r.outside || r.ligament < minLigament)) results.push({ x: h.x, y: h.y, d: h.d, outside: r.outside, ligament: r.ligament });
+  });
+  return results;
+}
+function robocadWallSlenderness(walls, defaultThickness = 3, defaultHeight = 25) {
+  return (Array.isArray(walls) ? walls : []).filter(w => w && w.visible !== false).map(w => {
+    const t = Number(w.thickness) > 0 ? Number(w.thickness) : defaultThickness;
+    const h = Number(w.height) > 0 ? Number(w.height) : defaultHeight;
+    return { id: w.id || w.name || 'dinding', thickness: t, height: h, ratio: t > 0 ? h / t : Infinity };
+  }).filter(w => Number.isFinite(w.ratio));
+}
+
+/* Material reference data for screening only. Density ranges are effective bulk values;
+   printed-part density depends strongly on infill, walls, and print orientation. */
+function robocadMaterialProfile(material) {
+  const key = String(material || 'acrylic').toLowerCase();
+  const profiles = {
+    acrylic: { key: 'acrylic', name: 'Akrilik/PMMA', densityMin: 1.17, densityMax: 1.20, modulusMin: 2.5, modulusMax: 3.3, notes: 'getas; sensitif terhadap takik, retak, dan panas' },
+    plywood: { key: 'plywood', name: 'Plywood', densityMin: 0.45, densityMax: 0.75, modulusMin: 4.0, modulusMax: 10.0, notes: 'anisotropik; arah serat, jumlah lapisan, lem, dan kelembapan berpengaruh besar' },
+    '3dprint': { key: '3dprint', name: '3D Print (termoplastik)', densityMin: 0.45, densityMax: 1.20, modulusMin: 1.5, modulusMax: 3.5, notes: 'sangat bergantung polimer, infill, orientasi layer, perimeter, suhu, dan kualitas cetak' }
+  };
+  return profiles[key] || profiles.acrylic;
+}
+function robocadEstimateWallMaterialMass(walls, defaultMaterial = 'acrylic') {
+  let minGrams = 0, maxGrams = 0, wallCount = 0, unknownGeometry = 0;
+  const byMaterial = {};
+  (Array.isArray(walls) ? walls : []).forEach(w => {
+    if (!w || w.visible === false) return;
+    const pts = Array.isArray(w.points) ? w.points : [];
+    const h = Number(w.height), t = Number(w.thickness);
+    if (pts.length < 2 || !Number.isFinite(h) || h <= 0 || !Number.isFinite(t) || t <= 0) { unknownGeometry++; return; }
+    let length = 0;
+    let validPoints = true;
+    for (let i = 1; i < pts.length; i++) {
+      if (![pts[i - 1] && pts[i - 1].x, pts[i - 1] && pts[i - 1].y, pts[i] && pts[i].x, pts[i] && pts[i].y].every(Number.isFinite)) { validPoints = false; break; }
+      length += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
+    }
+    if (!validPoints || !(length > 0)) { unknownGeometry++; return; }
+    const profile = robocadMaterialProfile(w.material || defaultMaterial);
+    const volumeMm3 = length * h * t;
+    const low = volumeMm3 * profile.densityMin / 1000;
+    const high = volumeMm3 * profile.densityMax / 1000;
+    minGrams += low; maxGrams += high; wallCount++;
+    if (!byMaterial[profile.key]) byMaterial[profile.key] = { name: profile.name, minGrams: 0, maxGrams: 0, modulusMin: profile.modulusMin, modulusMax: profile.modulusMax, notes: profile.notes };
+    byMaterial[profile.key].minGrams += low; byMaterial[profile.key].maxGrams += high;
+  });
+  return { minGrams, maxGrams, wallCount, unknownGeometry, byMaterial };
 }
 
 function runDesignAudit() {
@@ -5877,7 +6620,10 @@ function runDesignAudit() {
 
   // 1. Dinamo
   const gap = geom.minMotorGap;
-  if (gap < 0) {
+  if (geom.motorBoxCollisions && geom.motorBoxCollisions.length) {
+    const names = geom.motorBoxCollisions.map(c => `${c.a} ↔ ${c.b} (tumpang tindih ${c.overlapX.toFixed(1)} × ${c.overlapY.toFixed(1)} mm)`).join(", ");
+    add("motor", "Jarak & Tabrakan Dinamo", "fail", `Badan dinamo saling bertabrakan: ${names}. Atur jarak sumbu roda (wheelbase), orientasi motor, atau pilih ukuran dinamo yang sesuai.`);
+  } else if (gap < 0) {
     const newW = Math.min(400, Math.ceil(state.W - gap + 2));
     add("motor", "Jarak Dinamo Kiri–Kanan", "fail", `Dinamo kiri & kanan bertabrakan ${(-gap).toFixed(1)} mm. Lebarkan sasis atau perkecil coakan/dinamo.`,
       [{ label: `Lebarkan sasis → ${newW} mm`, fn: () => { setVal("chassisWidth", newW); onParamChange(); } }]);
@@ -6150,7 +6896,7 @@ function runDesignAudit() {
     if (joined.length || thru.length) {
       const ud = getStackedUpperDeckData(), iss = (ud && ud.slotIssues) || [], n = ud ? (ud.cutouts || []).length : 0;
       const what = [joined.length ? `${joined.length} dinding setinggi spacer tersambung lewat tab atas` : "", thru.length ? `${thru.length} dinding lebih tinggi dari Deck 2 (>${state.spacerHeight + 0.5} mm) menembus Deck 2 lewat coakan tembus` : ""].filter(Boolean).join(" · ");
-      if (iss.length) add("upslot", "Slot Dinding di Deck 2", "warn", `${what} (${n} slot), tetapi ${iss.length} masalah: ${[...new Set(iss.map(x => x.why))].join("; ")}.`);
+      if (iss.length) add("upslot", "Slot Dinding di Deck 2", "fail", `${what} (${n} slot), ditemukan ${iss.length} masalah geometri sambungan: ${[...new Set(iss.map(x => x.why))].join("; ")}. Perbaiki posisi dinding/spacer atau geometri Deck 2 sebelum ekspor.`);
       else add("upslot", "Slot Dinding di Deck 2", "pass", `${what}; ${n} slot sudah ada di Deck 2.`);
     }
   }
@@ -6191,6 +6937,209 @@ function runDesignAudit() {
     add("role", "Soccer: Cekungan Bola", ok ? "pass" : "warn", ok ? `Cekungan ${state.pocketWidth}×${state.pocketDepth} mm untuk bola Ø${state.ballDia} mm.` : `Cekungan ${state.pocketWidth}×${state.pocketDepth} mm terlalu kecil untuk bola Ø${state.ballDia} mm (min. lebar ${(state.ballDia * 0.7).toFixed(0)}, dalam ${(state.ballDia * 0.25).toFixed(0)} mm).`,
       ok ? [] : [{ label: "Sesuaikan cekungan bola", fn: () => { setVal("pocketWidth", Math.min(90, Math.ceil(state.ballDia * 0.8))); setVal("pocketDepth", Math.min(45, Math.ceil(state.ballDia * 0.4))); onParamChange(); } }]);
   }
+
+  // --- Kerf & toleransi fit (validasi dimensi potong) ---
+  {
+    const k = (typeof getKerfMm === "function") ? getKerfMm() : (Number(state.kerfMm) || 0);
+    const th = state.thickness || 3;
+    const wallCl = Number(state.wallClearance);
+    const clearance = Number.isFinite(wallCl) ? wallCl : 0.2;
+    const holesOn = !!state.kerfHoles;
+    const msgs = [];
+    let st = "pass";
+    const fixes = [];
+
+    // 1) Kerf belum diset / belum dikalibrasi
+    if (k <= 0) {
+      st = "warn";
+      msgs.push("Kerf/pahat = 0 mm (tanpa kompensasi). Hasil potong luar menyusut, lubang membesar. Untuk CNC isi diameter endmill; untuk laser isi kerf terukur dari coupon.");
+      fixes.push({ label: "Buka modal Kerf", fn: () => { try { openKerfModal(); } catch (e) {} } });
+      fixes.push({ label: "CNC endmill 0,8 mm", fn: () => { if ($("kerfPreset")) $("kerfPreset").value = "0.8"; if ($("kerfMm")) $("kerfMm").value = "0.8"; onParamChange(); } });
+      fixes.push({ label: "Laser akrilik 0,15 mm", fn: () => { if ($("kerfPreset")) $("kerfPreset").value = "0.15"; if ($("kerfMm")) $("kerfMm").value = "0.15"; onParamChange(); } });
+    } else if (k >= 0.7) {
+      // Mode CNC: nilai = diameter pahat
+      msgs.push(`Mode CNC / diameter pahat ${k.toFixed(2)} mm → offset tool radius ±${(k / 2).toFixed(2)} mm per sisi (luar +, dalam −)${holesOn ? ", lubang dikompensasi" : " (lubang tidak dikompensasi)"}. Pastikan sama dengan endmill di mesin (mis. 3018).`);
+      if (k > 2.5) {
+        st = "warn";
+        msgs.push("Pahat > 2,5 mm kasar untuk tab/slot detail sasis kompetisi; pertimbangkan Ø0,8–1,5 mm.");
+      }
+    } else if (k > 0.4 && k < 0.7) {
+      st = "warn";
+      msgs.push(`Nilai ${k.toFixed(2)} mm di zona tengah: terlalu besar untuk kerf laser tipikal (0,10–0,25), terlalu kecil untuk endmill umum. Pastikan ini hasil ukur atau diameter pahat yang benar.`);
+    } else {
+      msgs.push(`Kerf laser aktif ${k.toFixed(2)} mm → kontur luar +${(k / 2).toFixed(2)} mm, potongan dalam −${(k / 2).toFixed(2)} mm${holesOn ? ", lubang dikompensasi" : " (lubang tidak dikompensasi)"}`);
+    }
+
+    // 2) Clearance dinding vs kompensasi (laser: vs kerf; CNC: cek minimum praktis saja)
+    if (k > 0 && k < 0.7) {
+      if (clearance < k) {
+        if (st !== "fail") st = "warn";
+        msgs.push(`Clearance sambungan dinding ${clearance.toFixed(2)} mm < kerf ${k.toFixed(2)} mm. Error kecil pada kerf mudah membuat tab macet atau longgar. Naikkan clearance ke ≥ kerf (disarankan kerf+0,05–0,15 mm) atau kalibrasi kerf lebih akurat.`);
+        fixes.push({ label: `Clearance dinding → ${(k + 0.1).toFixed(2)} mm`, fn: () => { if ($("wallClearance")) $("wallClearance").value = (k + 0.1).toFixed(2); onParamChange(); } });
+      } else if (clearance < k + 0.05) {
+        if (st === "pass") st = "warn";
+        msgs.push(`Clearance dinding ${clearance.toFixed(2)} mm hampir sama dengan kerf. Sisakan margin ≥ 0,05 mm di atas kerf untuk toleransi mesin.`);
+      }
+    } else if (k >= 0.7) {
+      // CNC: clearance adalah celah fit tab, bukan diameter pahat
+      if (clearance < 0.1) {
+        if (st === "pass") st = "warn";
+        msgs.push(`Clearance dinding ${clearance.toFixed(2)} mm ketat untuk CNC 3018 (defleksi/pelelehan akrilik). Disarankan 0,15–0,30 mm; uji di coupon.`);
+        fixes.push({ label: "Clearance dinding → 0,20 mm", fn: () => { if ($("wallClearance")) $("wallClearance").value = "0.20"; onParamChange(); } });
+      }
+    }
+
+    // 3) Lubang setelah kompensasi kerf
+    try {
+      const allH = (typeof getAllDrillHoles === "function") ? getAllDrillHoles() : [];
+      const m3 = allH.filter(h => h.d >= 2.8 && h.d <= 3.6);
+      if (m3.length && k > 0) {
+        if (holesOn) {
+          const worst = m3.reduce((a, h) => {
+            const rEff = Math.max(0.05, h.d / 2 - k / 2);
+            const dEff = rEff * 2;
+            return dEff < a.dEff ? { dEff, nom: h.d } : a;
+          }, { dEff: 99, nom: 0 });
+          if (worst.dEff < 2.7) {
+            st = "fail";
+            msgs.push(`Lubang M3 nominal Ø${worst.nom.toFixed(2)} setelah kompensasi kerf jadi Ø${worst.dEff.toFixed(2)} mm (< 2,7). Baut M3 sulit masuk. Matikan kompensasi lubang atau kecilkan kerf.`);
+            fixes.push({ label: "Matikan kompensasi lubang", fn: () => { if ($("kerfHoles")) $("kerfHoles").value = "0"; onParamChange(); } });
+          } else if (worst.dEff < 2.9) {
+            if (st === "pass") st = "warn";
+            msgs.push(`Lubang M3 efektif ≈ Ø${worst.dEff.toFixed(2)} mm setelah kerf — pas-pasan untuk baut. Cek dengan coupon strip B.`);
+          }
+        } else {
+          // tanpa kompensasi lubang: fisik ≈ nominal + kerf
+          const phys = m3[0].d + k;
+          if (phys > 3.6) {
+            if (st === "pass") st = "warn";
+            msgs.push(`Lubang M3 tanpa kompensasi diperkirakan Ø${phys.toFixed(2)} mm setelah potong (nominal ${m3[0].d.toFixed(2)} + kerf). Longgar untuk baut; pertimbangkan aktifkan kompensasi lubang atau perkecil kerf.`);
+          }
+        }
+      }
+      // Fitur sangat kecil vs kerf
+      const tiny = allH.filter(h => h.d > 0 && h.d < 3 * k);
+      if (k > 0 && tiny.length) {
+        if (st === "pass") st = "warn";
+        msgs.push(`${tiny.length} lubang berdiameter < 3×kerf (Ø < ${(3 * k).toFixed(2)} mm). Akurasi bentuk lubang rentan terhadap kerf dan fokus laser.`);
+      }
+    } catch (e) {}
+
+    // 4) Tebal plat vs kerf (slot tab di coupon)
+    if (k > 0 && th < 2.5 * k) {
+      if (st === "pass") st = "warn";
+      msgs.push(`Tebal plat ${th} mm hanya ~${(th / k).toFixed(1)}× kerf. Slot tab/mortise sangat sensitif terhadap error kerf.`);
+    }
+
+    // 5) Coupon & kerf terukur
+    const prod = (typeof designMeta !== "undefined" && designMeta && designMeta.production) ? designMeta.production : null;
+    if (!prod || !prod.couponGeneratedAt) {
+      if (st === "pass") st = "warn";
+      msgs.push("Lembar Uji Kerf belum digenerate di desain ini. Generate dan potong coupon, lalu catat hasil pengukurannya.");
+      fixes.push({ label: "Export Lembar Uji Kerf", fn: () => { try { doExportKerfCoupon(); } catch (e) { try { exportKerfCoupon(); } catch (e2) {} } } });
+    } else if (prod.measuredKerf == null || !Number.isFinite(+prod.measuredKerf) || !prod.couponMeasuredAt) {
+      if (st === "pass") st = "warn";
+      msgs.push("Lembar Uji Kerf sudah digenerate, tetapi hasil pengukuran belum dicatat. Isi Kerf Terukur setelah coupon dipotong dan diukur.");
+    }
+    if (prod && prod.measuredKerf != null && Number.isFinite(+prod.measuredKerf) && k > 0) {
+      const mk = +prod.measuredKerf;
+      const diff = Math.abs(mk - k);
+      if (diff > 0.05) {
+        if (st === "pass") st = "warn";
+        msgs.push(`Kerf aktif ${k.toFixed(2)} mm berbeda ${(diff).toFixed(2)} mm dari kerf terukur tersimpan (${mk.toFixed(2)} mm). Samakan agar DXF sesuai hasil mesin.`);
+        fixes.push({ label: `Pakai kerf terukur ${mk.toFixed(2)} mm`, fn: () => { if ($("kerfMm")) $("kerfMm").value = mk.toFixed(2); if ($("kerfPreset")) $("kerfPreset").value = "custom"; onParamChange(); } });
+      }
+    }
+
+    // Validasi geometri hasil kompensasi kerf. Offset miter dapat runtuh pada sudut rapat/fitur kecil.
+    if (k > 0) {
+      const candidates = [];
+      const pushPolys = (label, polys, layer) => (polys || []).forEach((poly, index) => {
+        if (Array.isArray(poly) && poly.length >= 3) candidates.push({ label: `${label} #${index + 1}`, poly, layer });
+      });
+      try {
+        pushPolys("Kontur luar sasis", [getChassisPolygon(false)], "CUT_OUTER");
+        pushPolys("Potongan dalam sasis", [...getWeightReductionPolygons(), ...getZipTiePolygons()], "CUT_INNER");
+        if (state.stackedChassis) {
+          const upper = getStackedUpperDeckData();
+          if (upper) {
+            pushPolys("Kontur luar Deck 2", [upper.upperPoly], "UPPER_CUT_OUTER");
+            pushPolys("Slot Deck 2", upper.cutouts || [], "UPPER_CUT_INNER");
+          }
+        }
+        // Semua panel dinding dan pad mezanine juga menerima offset saat DXF dibuat.
+        // Validasi harus mencakup geometri yang sama dengan jalur ekspor, bukan hanya sasis.
+        const wallParts = buildWall2DCuttingParts();
+        wallParts.forEach((part, index) => {
+          pushPolys(`Kontur luar dinding ${part.label || index + 1}`, [part.outer], WALL_DXF_LAYERS.outer);
+          pushPolys(`Sambungan dalam dinding ${part.label || index + 1}`, part.inner || [], WALL_DXF_LAYERS.inner);
+        });
+        getMezzPadsDXFLayout().forEach(({ pd }, index) => {
+          pushPolys(`Kontur pad mezanine ${pd.label || index + 1}`, [pd.poly], "MEZZ_CUT_OUTER");
+          pushPolys(`Slot pad mezanine ${pd.label || index + 1}`, pd.cutouts || [], "MEZZ_CUT_INNER");
+        });
+      } catch (e) {
+        st = "fail";
+        msgs.push(`Audit offset kerf gagal dijalankan: ${e && e.message ? e.message : "kesalahan geometri"}.`);
+      }
+      const badOffsets = [];
+      candidates.forEach(item => {
+        const checked = auditKerfOffsetPolygon(item.poly, item.layer);
+        if (!checked.ok) badOffsets.push(`${item.label}: ${checked.reason}`);
+      });
+      if (badOffsets.length) {
+        st = "fail";
+        msgs.push(`Kompensasi kerf menghasilkan geometri tidak aman pada ${badOffsets.length} poligon: ${badOffsets.slice(0, 4).join("; ")}${badOffsets.length > 4 ? `; +${badOffsets.length - 4} lainnya` : ""}. Kurangi kerf atau perbesar fitur/ubah kontur sebelum ekspor.`);
+      } else if (candidates.length) {
+        msgs.push(`${candidates.length} poligon utama lolos pemeriksaan offset kerf (finite, luas, orientasi, sisi minimum, dan persilangan).`);
+      }
+    }
+
+    add("kerf", "Kerf & Toleransi Fit", st, msgs.join(" • ") + (msgs.length && !msgs[msgs.length - 1].endsWith(".") ? "." : ""), fixes);
+  }
+
+  // --- Mechanical & manufacturing screening: edge ligament + wall slenderness ---
+  {
+    const mechMsgs = [];
+    let mechStatus = "pass";
+    try {
+      const deckPoly = getChassisPolygon(false);
+      const holeIssues = robocadAuditHoleLigaments(getAllDrillHoles(), deckPoly, 1.5);
+      const outside = holeIssues.filter(h => h.outside);
+      const thin = holeIssues.filter(h => !h.outside);
+      if (outside.length) {
+        mechStatus = "warn";
+        mechMsgs.push(`${outside.length} pusat lubang berada di luar kontur plat utama; pastikan bukan fitur pad/deck terpisah atau salah posisi.`);
+      }
+      if (thin.length) {
+        mechStatus = "warn";
+        const worst = Math.min(...thin.map(h => h.ligament));
+        mechMsgs.push(`${thin.length} lubang memiliki sisa material tepi < 1,5 mm setelah radius lubang diperhitungkan (terburuk ${worst.toFixed(2)} mm). Periksa risiko retak/pecah dan gunakan washer/bracket bila diperlukan.`);
+      }
+      const wallRatios = robocadWallSlenderness(verticalWalls, state.wallThickness, state.wallHeight);
+      const slender = wallRatios.filter(w => w.ratio > 12);
+      if (slender.length) {
+        mechStatus = "warn";
+        const worst = slender.reduce((a, b) => a.ratio > b.ratio ? a : b);
+        mechMsgs.push(`${slender.length} dinding memiliki rasio tinggi/tebal > 12:1 (tertinggi ${worst.ratio.toFixed(1)}:1, ${worst.height.toFixed(1)}/${worst.thickness.toFixed(1)} mm). Ini indikator kelangsingan, bukan prediksi beban tekuk.`);
+      }
+      if (!mechMsgs.length) mechMsgs.push("Tidak ditemukan lubang tepi yang kritis (<1,5 mm) atau dinding sangat ramping (>12:1) pada geometri yang diperiksa.");
+      mechMsgs.push(`Plat utama ${state.thickness.toFixed(1)} mm; estimasi berat plat ${Math.round(geom.plateWeight || 0)} g. Berat/CoG tetap estimasi berbasis densitas dan bobot komponen preset; plat utama masih memakai asumsi densitas lama karena material plat belum dipilih secara terpisah.`);
+      const wallMass = robocadEstimateWallMaterialMass(verticalWalls, state.wallMaterial || 'acrylic');
+      if (wallMass.wallCount) {
+        const massParts = Object.values(wallMass.byMaterial).map(m => `${m.name}: ${Math.round(m.minGrams)}–${Math.round(m.maxGrams)} g (E referensi ${m.modulusMin}–${m.modulusMax} GPa)`).join('; ');
+        mechMsgs.push(`Estimasi massa dinding ${Math.round(wallMass.minGrams)}–${Math.round(wallMass.maxGrams)} g dari ${wallMass.wallCount} dinding: ${massParts}. Rentang densitas efektif, bukan berat hasil timbang.`);
+      }
+      if (wallMass.unknownGeometry) mechMsgs.push(`${wallMass.unknownGeometry} dinding tidak masuk estimasi massa karena titik, tinggi, atau tebal tidak lengkap.`);
+      mechMsgs.push("Modulus elastisitas yang ditampilkan hanya rentang referensi material; tidak dihitung menjadi defleksi atau kapasitas beban. Plywood anisotropik dan 3D print sangat dipengaruhi arah serat/layer serta infill.");
+      mechMsgs.push("Screening geometri/material saja: kekuatan aktual bergantung grade material, arah serat/layer, kualitas potong/cetak, baut, beban, getaran, suhu, dan tumpuan; bukan FEA atau sertifikasi struktur.");
+    } catch (e) {
+      mechStatus = "warn";
+      mechMsgs.push(`Screening mekanis tidak lengkap: ${e && e.message ? e.message : "data geometri tidak tersedia"}.`);
+    }
+    add("mech", "Mechanical & Manufacturing Screening", mechStatus, mechMsgs.join(" • "));
+  }
+
   return R;
 }
 
@@ -6502,6 +7451,7 @@ function finishAudit(results) {
   badge.textContent = score >= 90 ? "SIAP POTONG" : (score >= 70 ? "PERLU REVISI" : "BELUM LAYAK");
   $("btnAutoFixAll").style.display = results.some(r => r.status !== "pass" && r.fixes.length) ? "inline-flex" : "none";
   const body = $("auditChecklistBody"); body.scrollTop = body.scrollHeight;
+  try { updateProductionGateBadge(); } catch (e) {}
 }
 
 function applyAuditFix(resIdx, fixIdx) {
@@ -6536,6 +7486,7 @@ function showToast(msg) { const t = $("toast"); if (!t) return; t.textContent = 
 
 window.addEventListener("resize", () => { resizeCanvas(); if (!view.userAdjusted) fitView(true); });
 window.addEventListener("load", () => {
+  try { proInstallParamUndoHooks(); } catch (e) {}
   enhanceNumberInputsWithSteppers();
   initCompSnapBtn();
   buildMobileSubPills("sasis");
@@ -6543,6 +7494,7 @@ window.addEventListener("load", () => {
   try { const saved = localStorage.getItem(STORAGE_LAST_KEY); if (saved) restored = loadDesignPayload(JSON.parse(saved), null, false); } catch (e) {}
   if (!restored) applyPreset("soccer_4wd");
   resizeCanvas(); fitView(true);
+  setTimeout(() => { try { updateProductionGateBadge(); } catch (e) {} }, 600);
 });
 
 /* =====================================================================
@@ -6610,7 +7562,7 @@ function proCommands() {
     });
   });
   cmds.push({ label: "🧊 Buka Viewer 3D", hint: "Navigasi", run: () => openViewer3D() });
-  cmds.push({ label: "🗒 Lembar Gambar Teknik (PDF)", hint: "Produksi", run: () => exportDrawingSheet() });
+  cmds.push({ label: "🗒 Lembar Gambar Teknik (PDF)", hint: "Produksi", run: () => doExportDrawingSheet() });
   cmds.push({ label: "🕘 Pulihkan Versi Otomatis...", hint: "File", run: () => openRecoverList() });
   return cmds;
 }
@@ -6633,6 +7585,29 @@ function proStatusRender() {
 }
 function proStatusSchedule() { if (proStatusRaf) return; proStatusRaf = requestAnimationFrame(() => { proStatusRaf = 0; proStatusRender(); }); }
 /* ---- Lembar gambar teknik ---- */
+/* Halaman 2 lembar gambar: tata letak potong SEMUA bagian (sasis, deck 2, dinding, pad) skala 1:1 pada lembar bahan (pengaturan Nesting) */
+function buildCuttingPagesHTML(meta, esc) {
+  const r = computeNesting(), k = getKerfMm();
+  const rows = r.placed.slice().sort((a, b) => a.sheet - b.sheet || a.pt.code.localeCompare(b.pt.code)).map(pl => `<tr><td>${esc(pl.pt.code)}</td><td>${pl.pt.w.toFixed(1)}×${pl.pt.h.toFixed(1)}</td><td>${pl.pt.inner.length}/${pl.pt.holes.length}</td><td>${pl.sheet + 1}${pl.rot ? " R90" : ""}</td></tr>`).join("");
+  let out = "";
+  for (let si = 0; si < Math.max(1, r.sheets); si++) {
+    let g = `<rect x="0" y="0" width="${r.W}" height="${r.H}" fill="none" stroke="#111" stroke-width="0.6"/>`;
+    r.placed.filter(pl => pl.sheet === si).forEach(pl => {
+      const pt = pl.pt, tf = q => { const t = nestTransformPoint(pt, Object.assign({}, pl, { sheet: 0, sheetW: r.W }), q); return { x: t.x, y: r.H - t.y }; };   // satu sumber transformasi dengan DXF nesting
+      const path = pts => "M" + pts.map(q => { const t = tf(q); return t.x.toFixed(2) + " " + t.y.toFixed(2); }).join("L") + "Z";
+      g += `<path d="${path(pt.outer)}" fill="#f1f5f9" stroke="#111" stroke-width="0.35"/>`;
+      pt.inner.forEach(q => { g += `<path d="${path(q)}" fill="#fff" stroke="#0369a1" stroke-width="0.3"/>`; });
+      pt.holes.forEach(h => { const c = tf(h); g += `<circle cx="${c.x.toFixed(2)}" cy="${c.y.toFixed(2)}" r="${Math.max(0.3, h.r).toFixed(2)}" fill="#fff" stroke="#b45309" stroke-width="0.3"/>`; });
+      g += `<text x="${(pl.x + 1).toFixed(2)}" y="${(r.H - pl.y - pl.h - 1).toFixed(2)}" font-size="3" font-family="Arial" fill="#7c2d12">${esc(pt.code)}${pl.rot ? " R90" : ""}</text>`;
+    });
+    out += `<div class="pg2"><div class="cut"><svg viewBox="-4 -4 ${r.W + 8} ${r.H + 8}" preserveAspectRatio="xMidYMid meet">${g}</svg>
+<div class="lst"><h3>HALAMAN ${si + 2} · TATA LETAK POTONG · LEMBAR ${si + 1}/${Math.max(1, r.sheets)}</h3><div>Lembar ${r.W} × ${r.H} mm · jarak ${r.gap} mm · kerf ${k} mm<br>Semua bagian skala 1:1 (mm) · biru = potongan dalam · oranye = lubang</div>
+${si === 0 ? `<table class="pl"><tr><th>Bagian</th><th>Ukuran</th><th>Pot./Lbg</th><th>Lbr</th></tr>${rows}</table>` : ""}
+${si === 0 ? `<p>Total ${r.placed.length} bagian · panjang potong ${Math.round(r.cutLen)} mm · pemakaian bahan ${r.util.toFixed(0)}%${r.unfit.length ? `<br><b>Tidak muat:</b> ${esc(r.unfit.join(", "))}` : ""}</p>` : ""}</div>
+<table class="tb"><tr><td colspan="2"><span class="l">NAMA DESAIN</span><span class="big">${esc(currentProjectName)}</span></td></tr><tr><td><span class="l">REVISI</span>${esc(meta.rev)}</td><td><span class="l">SATUAN</span>mm</td></tr></table></div></div>`;
+  }
+  return out;
+}
 function exportDrawingSheet() {
   const meta = { rev: designMeta.rev || "A", by: designMeta.by || "DmarchX Robotic", notes: designMeta.notes || "" };   // ubah lewat File ▸ Info Dokumen & Revisi
   const saveL = Object.assign({}, layers), sv = { z: view.zoom, px: view.panX, py: view.panY, ua: view.userAdjusted };
@@ -6645,6 +7620,8 @@ function exportDrawingSheet() {
   } finally { Object.assign(layers, saveL); view.zoom = sv.z; view.panX = sv.px; view.panY = sv.py; view.userAdjusted = sv.ua; renderCAD(); }
   const esc = s => String(s).replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
   const g = (state && geom) ? `${state.W} × ${state.L} × ${state.thickness} mm` : "";
+  let page2 = "";
+  try { page2 = buildCuttingPagesHTML(meta, esc); } catch (e) { page2 = `<div class="sheet"><p style="padding:10px">Halaman potong gagal dibuat: ${esc(e.message)}</p></div>`; }
   const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Lembar Gambar - ${esc(currentProjectName)}</title><style>
 @page{size:A4 landscape;margin:8mm}*{box-sizing:border-box}body{margin:0;font-family:Arial,Helvetica,sans-serif;color:#111}
 .sheet{border:2px solid #111;height:194mm;display:grid;grid-template-columns:1fr 78mm;grid-template-rows:1fr auto}
@@ -6652,7 +7629,7 @@ function exportDrawingSheet() {
 .draw img{max-width:100%;max-height:100%;filter:invert(1) hue-rotate(180deg)}
 .bom{padding:6px 8px;font-size:9.5px;overflow:hidden}.bom h3{margin:0 0 4px;font-size:11px;border-bottom:1px solid #111;padding-bottom:2px}.bom pre{margin:0;white-space:pre-wrap;font-family:Consolas,monospace;font-size:8.6px;line-height:1.3}
 table.tb{border-top:2px solid #111;border-collapse:collapse;width:100%;font-size:10px}table.tb td{border:1px solid #111;padding:3px 5px}table.tb .l{font-size:7.5px;color:#555;display:block}table.tb .big{font-size:14px;font-weight:700}
-.noprint{position:fixed;top:6px;right:8px}@media print{.noprint{display:none}}
+.pg2{page-break-before:always;break-before:page}.cut{border:2px solid #111;height:194mm;display:grid;grid-template-columns:1fr 78mm;grid-template-rows:1fr auto}.cut svg{width:100%;height:100%;background:#fff;border-right:2px solid #111}.cut .lst{padding:6px 8px;font-size:9px;overflow:hidden}.cut .lst h3{margin:0 0 4px;font-size:11px;border-bottom:1px solid #111;padding-bottom:2px}.cut table.pl{border-collapse:collapse;width:100%;font-size:8.5px}.cut table.pl td,.cut table.pl th{border:1px solid #999;padding:1px 3px;text-align:left}.noprint{position:fixed;top:6px;right:8px}@media print{.noprint{display:none}}
 </style></head><body><button class="noprint" onclick="window.print()">🖨️ Cetak / Simpan PDF</button>
 <div class="sheet"><div class="draw"><img src="${img}"></div>
 <div class="bom"><h3>DAFTAR MATERIAL (BOM)</h3><pre>${esc(bom)}</pre></div>
@@ -6662,7 +7639,7 @@ table.tb{border-top:2px solid #111;border-collapse:collapse;width:100%;font-size
 <tr><td><span class="l">DIGAMBAR</span>${esc(meta.by)}</td><td><span class="l">SKALA</span>Sesuai tampilan (lihat dimensi)</td></tr>
 ${designMeta.log && designMeta.log.length ? `<tr><td colspan="2"><span class="l">RIWAYAT REVISI</span>${designMeta.log.slice(-4).map(l => esc(l.rev + " · " + l.date + " · " + l.note)).join("<br>")}</td></tr>` : ""}
 <tr><td colspan="2"><span class="l">PERANGKAT LUNAK</span>RoboCAD Design · By DmarchX Robotic</td></tr></table></div>
-<script>window.addEventListener("load",()=>setTimeout(()=>window.print(),400));</script></body></html>`;
+${page2}<script>window.addEventListener("load",()=>setTimeout(()=>window.print(),400));</script></body></html>`;
   const w = window.open("", "_blank");
   if (!w) { triggerDownload(new Blob([html], { type: "text/html;charset=utf-8" }), `${currentProjectName.replace(/[^a-zA-Z0-9_-]/g, "_")}_Lembar_Gambar.html`); return showToast("Pop-up diblokir: lembar gambar diunduh sebagai HTML. Buka lalu Cetak → PDF."); }
   w.document.open(); w.document.write(html); w.document.close();
@@ -6686,7 +7663,8 @@ window.addEventListener("load", () => {
    PRO2: parameter & rumus, properti kontekstual, riwayat, info revisi,
    bandingkan desain, menu klik-kanan/tekan-lama, tema, tur, satuan, self-test
    ===================================================================== */
-let paramRules = [], designMeta = { rev: "A", by: "", notes: "", log: [] }, objMulti = new Set(), objMultiMode = false, proUnit = "mm";
+let paramRules = [], designMeta = { rev: "A", by: "", notes: "", log: [], production: { couponGeneratedAt: null, couponMeasuredAt: null, lastGateLevel: null, lastGateScore: null, lastGateAt: null, material: "", machine: "", measuredKerf: null } }, objMulti = new Set(), objMultiMode = false, proUnit = "mm";
+let proSkipUndoPush = false, proParamEditActive = false, proParamFocusHooksInstalled = false;
 try { proUnit = localStorage.getItem("robocad_unit") === "in" ? "in" : "mm"; } catch (e) {}
 const proEsc = t => String(t == null ? "" : t).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 function proFieldLabel(id) { const el = $(id); const f = el && el.closest && el.closest(".field"); const l = f && f.querySelector("label"); return (l ? l.textContent.trim() : id).replace(/\s+/g, " "); }
@@ -6703,51 +7681,147 @@ function proModal(title, html) {
   serializeDesign = function (n) { const o = _ser(n); o.paramRules = paramRules.map(r => ({ id: r.id, expr: r.expr, off: !!r.off })); o.meta = JSON.parse(JSON.stringify(designMeta)); return o; };
   const _load = loadDesignPayload;
   loadDesignPayload = function (p, t, r) {
-    if (p && p.inputs) { paramRules = Array.isArray(p.paramRules) ? p.paramRules.map(x => ({ id: x.id, expr: x.expr, off: !!x.off })) : []; designMeta = Object.assign({ rev: "A", by: "", notes: "", log: [] }, p.meta || {}); }
-    const ok = _load(p, t, r); try { proParamMark(); } catch (e) {} return ok;
+    if (p && p.inputs) {
+      paramRules = Array.isArray(p.paramRules) ? p.paramRules.map(x => ({ id: x.id, expr: x.expr, off: !!x.off })) : [];
+      designMeta = Object.assign({
+        rev: "A", by: "", notes: "", log: [],
+        production: { couponGeneratedAt: null, couponMeasuredAt: null, lastGateLevel: null, lastGateScore: null, lastGateAt: null, material: "", machine: "", measuredKerf: null }
+      }, p.meta || {});
+      if (!designMeta.production) designMeta.production = { couponGeneratedAt: null, couponMeasuredAt: null, lastGateLevel: null, lastGateScore: null, lastGateAt: null, material: "", machine: "", measuredKerf: null };
+    }
+    const ok = _load(p, t, r);
+    try { proParamMark(); } catch (e) {}
+    try { setTimeout(updateProductionGateBadge, 400); } catch (e) {}
+    return ok;
   };
   const _opc = onParamChange;
-  onParamChange = function () { proApplyRules(); _opc(); proParamMark(); };
+  onParamChange = function () {
+    proApplyRules();
+    proSkipUndoPush = proParamEditActive;
+    try { _opc(); } finally { proSkipUndoPush = false; }
+    proParamMark(); try { setTimeout(updateProductionGateBadge, 350); } catch (e) {}
+  };
 })();
 /* ---- 1. Parameter & rumus ---- */
 const PRO_FN = { min: Math.min, max: Math.max, round: Math.round, abs: Math.abs, sqrt: Math.sqrt, floor: Math.floor, ceil: Math.ceil, PI: Math.PI };
 function proNumFields() { return INPUT_IDS.filter(id => { const el = $(id); return el && el.tagName === "INPUT" && (el.type === "number" || el.type === "text") && el.value !== "" && Number.isFinite(parseFloat(el.value)); }); }
 function proVars() { const v = {}; proNumFields().forEach(id => { v[id] = parseFloat($(id).value); }); return v; }
 function proEval(expr, vars) {
-  if (!/^[0-9a-zA-Z_.+\-*/()%,\s]*$/.test(expr)) throw new Error("karakter tidak diizinkan");
-  (expr.match(/[A-Za-z_][A-Za-z0-9_]*/g) || []).forEach(i => { if (!(i in vars) && !(i in PRO_FN)) throw new Error("variabel tidak dikenal: " + i); });
-  const names = Object.keys(vars).concat(Object.keys(PRO_FN)), vals = Object.values(vars).concat(Object.values(PRO_FN));
-  const r = new Function(...names, '"use strict";return (' + expr + ");")(...vals);
-  if (!Number.isFinite(r)) throw new Error("hasil bukan angka"); return r;
+  // Recursive-descent arithmetic parser: no eval/new Function and no property access.
+  const src = String(expr == null ? "" : expr);
+  if (!src.trim() || src.length > 240) throw new Error("rumus kosong atau terlalu panjang");
+  const tokens = []; let i = 0;
+  while (i < src.length) {
+    if (/\s/.test(src[i])) { i++; continue; }
+    const rest = src.slice(i), nm = rest.match(/^[A-Za-z_][A-Za-z0-9_]*/), nu = rest.match(/^(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?/);
+    if (nu) { tokens.push({ t: "num", v: Number(nu[0]) }); i += nu[0].length; continue; }
+    if (nm) { tokens.push({ t: "id", v: nm[0] }); i += nm[0].length; continue; }
+    if ("+-*/%(),".includes(src[i])) { tokens.push({ t: src[i], v: src[i] }); i++; continue; }
+    throw new Error("karakter tidak diizinkan: " + src[i]);
+  }
+  let pos = 0, depth = 0;
+  const peek = () => tokens[pos], take = t => { if (!peek() || peek().t !== t) throw new Error("rumus tidak valid: diharapkan " + t); return tokens[pos++]; };
+  const primary = () => {
+    if (++depth > 40) throw new Error("rumus terlalu kompleks");
+    let out;
+    if (peek() && peek().t === "num") out = take("num").v;
+    else if (peek() && peek().t === "(") { take("("); out = add(); take(")"); }
+    else if (peek() && peek().t === "id") {
+      const name = take("id").v;
+      if (peek() && peek().t === "(") {
+        if (!Object.prototype.hasOwnProperty.call(PRO_FN, name) || typeof PRO_FN[name] !== "function") throw new Error("fungsi tidak dikenal: " + name);
+        take("("); const args = [];
+        if (!peek() || peek().t !== ")") { args.push(add()); while (peek() && peek().t === ",") { take(","); args.push(add()); } }
+        take(")");
+        if ((name === "abs" || name === "sqrt" || name === "floor" || name === "ceil" || name === "round") && args.length !== 1) throw new Error(name + " membutuhkan 1 argumen");
+        if ((name === "min" || name === "max") && args.length < 1) throw new Error(name + " membutuhkan minimal 1 argumen");
+        out = PRO_FN[name](...args);
+      } else if (name === "PI") out = Math.PI;
+      else if (Object.prototype.hasOwnProperty.call(vars, name) && Number.isFinite(Number(vars[name]))) out = Number(vars[name]);
+      else throw new Error("variabel tidak dikenal: " + name);
+    } else throw new Error("rumus tidak lengkap");
+    depth--; if (!Number.isFinite(out)) throw new Error("hasil bukan angka hingga"); return out;
+  };
+  const unary = () => { if (peek() && (peek().t === "+" || peek().t === "-")) { const op = take(peek().t).t, v = unary(); return op === "-" ? -v : v; } return primary(); };
+  const mul = () => { let v = unary(); while (peek() && ["*", "/", "%"].includes(peek().t)) { const op = take(peek().t).t, b = unary(); v = op === "*" ? v * b : op === "/" ? v / b : v % b; if (!Number.isFinite(v)) throw new Error("hasil bukan angka hingga"); } return v; };
+  const add = () => { let v = mul(); while (peek() && (peek().t === "+" || peek().t === "-")) { const op = take(peek().t).t, b = mul(); v = op === "+" ? v + b : v - b; if (!Number.isFinite(v)) throw new Error("hasil bukan angka hingga"); } return v; };
+  const result = add(); if (pos !== tokens.length) throw new Error("token berlebih pada rumus");
+  return result;
+}
+function proRulePlan(rules, allowedIds) {
+  const active = (Array.isArray(rules) ? rules : []).filter(r => r && !r.off && String(r.expr || "").trim());
+  const byTarget = new Map(), errors = [];
+  for (const r of active) {
+    if (!allowedIds.has(r.id)) { errors.push({ rule:r, message:"parameter tujuan tidak valid" }); continue; }
+    if (byTarget.has(r.id)) { errors.push({ rule:r, message:"parameter tujuan digunakan lebih dari satu rumus" }); errors.push({ rule:byTarget.get(r.id), message:"parameter tujuan digunakan lebih dari satu rumus" }); }
+    else byTarget.set(r.id, r);
+  }
+  if (errors.length) return { ordered:[], errors };
+  const visiting = new Set(), visited = new Set(), ordered = [];
+  function visit(r) {
+    if (visited.has(r.id)) return;
+    if (visiting.has(r.id)) throw new Error("siklus ketergantungan rumus terdeteksi");
+    visiting.add(r.id);
+    const ids = String(r.expr).match(/[A-Za-z_][A-Za-z0-9_]*/g) || [];
+    for (const id of ids) if (byTarget.has(id)) visit(byTarget.get(id));
+    visiting.delete(r.id); visited.add(r.id); ordered.push(r);
+  }
+  try { active.forEach(visit); } catch (e) { return { ordered:[], errors:active.map(rule => ({rule, message:e.message})) }; }
+  return { ordered, errors:[] };
 }
 let proApplying = false;
 function proApplyRules() {
   if (proApplying || !paramRules.length) return; proApplying = true;
   try {
-    for (let it = 0; it < 3; it++) {
-      let ch = false;
-      paramRules.forEach(r => {
-        const el = $(r.id); r.err = ""; if (!el || r.off || !r.expr) return;
-        try { const nv = +proEval(r.expr, proVars()).toFixed(2); if (Math.abs((parseFloat(el.value) || 0) - nv) > 0.004) { el.value = nv; ch = true; } }
-        catch (e) { r.err = e.message; }
-      });
-      if (!ch) break;
+    const allowed = new Set(proNumFields()), plan = proRulePlan(paramRules, allowed);
+    if (plan.errors.length) { paramRules.forEach(r => { const e = plan.errors.find(x => x.rule === r); r.err = e ? e.message : "rumus tidak diterapkan karena ada konflik aturan"; }); return; }
+    const staged = proVars();
+    for (const r of plan.ordered) {
+      const el = $(r.id);
+      try {
+        const nv = +proEval(r.expr, staged).toFixed(2), min = el.min === "" ? -Infinity : Number(el.min), max = el.max === "" ? Infinity : Number(el.max);
+        if (nv < min || nv > max) throw new Error(`hasil ${nv} di luar batas ${min}…${max}`);
+        staged[r.id] = nv; r.err = "";
+      } catch (e) { r.err = e.message; paramRules.forEach(other => { if (other !== r && !other.err) other.err = "tidak diterapkan karena rumus lain gagal"; }); return; }
     }
+    plan.ordered.forEach(r => { const el = $(r.id); if (el) el.value = staged[r.id]; });
+    paramRules.filter(r => r.off || !r.expr).forEach(r => { r.err = ""; });
   } finally { proApplying = false; }
 }
 function proParamMark() {
   document.querySelectorAll(".param-driven").forEach(e => { e.classList.remove("param-driven"); e.removeAttribute("data-rule"); });
   paramRules.forEach(r => { const el = $(r.id); if (el && !r.off) { el.classList.add("param-driven"); el.title = "Dikendalikan rumus: " + r.expr; } });
 }
+function proInstallParamUndoHooks() {
+  if (proParamFocusHooksInstalled) return;
+  proParamFocusHooksInstalled = true;
+  // Capture the pre-edit state once per focused editing session.
+  document.addEventListener("focusin", e => {
+    const t = e.target;
+    if (!t || !t.closest) return;
+    if (INPUT_IDS.includes(t.id) || t.closest("#proBody")) {
+      if (!proParamEditActive) { pushUndoSnapshot(); proParamEditActive = true; }
+    }
+  });
+  document.addEventListener("focusout", e => {
+    const t = e.target;
+    if (!t || !t.closest || !(INPUT_IDS.includes(t.id) || t.closest("#proBody"))) return;
+    setTimeout(() => {
+      const a = document.activeElement;
+      if (!a || !(INPUT_IDS.includes(a.id) || (a.closest && a.closest("#proBody")))) proParamEditActive = false;
+    }, 0);
+  });
+}
 function openParamDialog() {
   const render = () => {
     const nf = proNumFields();
-    const rows = paramRules.map((r, i) => `<div class="pr-row"><select onchange="paramRules[${i}].id=this.value;proApplyRules();proParamDlgRefresh()">${nf.map(id => `<option value="${id}"${id === r.id ? " selected" : ""}>${proEsc(proFieldLabel(id))}</option>`).join("")}</select><span>=</span><input type="text" value="${proEsc(r.expr)}" placeholder="mis. chassisWidth*1.1" onchange="paramRules[${i}].expr=this.value.trim();proParamApplyAll()"><label class="pr-on"><input type="checkbox" ${r.off ? "" : "checked"} onchange="paramRules[${i}].off=!this.checked;proParamApplyAll()">aktif</label><button type="button" onclick="paramRules.splice(${i},1);proParamApplyAll()">✕</button>${r.err ? `<div class="pr-err">⚠ ${proEsc(r.err)}</div>` : ""}</div>`).join("") || '<div class="pro-empty">Belum ada rumus.</div>';
+    const rows = paramRules.map((r, i) => `<div class="pr-row"><select onchange="paramRules[${i}].id=this.value;proParamApplyAll()">${nf.map(id => `<option value="${id}"${id === r.id ? " selected" : ""}>${proEsc(proFieldLabel(id))}</option>`).join("")}</select><span>=</span><input type="text" value="${proEsc(r.expr)}" placeholder="mis. chassisWidth*1.1" onchange="paramRules[${i}].expr=this.value.trim();proParamApplyAll()"><label class="pr-on"><input type="checkbox" ${r.off ? "" : "checked"} onchange="paramRules[${i}].off=!this.checked;proParamApplyAll()">aktif</label><button type="button" onclick="paramRules.splice(${i},1);proParamApplyAll()">✕</button>${r.err ? `<div class="pr-err">⚠ ${proEsc(r.err)}</div>` : ""}</div>`).join("") || '<div class="pro-empty">Belum ada rumus.</div>';
     const vars = nf.slice(0, 80).map(id => `<span class="pr-chip" title="${proEsc(proFieldLabel(id))} = ${$(id).value}" onclick="proParamInsert('${id}')">${id}</span>`).join("");
     $("proBody").innerHTML = `<div class="pr-help">Hubungkan satu parameter dengan rumus parameter lain. Contoh: <b>Panjang sasis</b> = <code>chassisWidth*1.1</code>. Fungsi: min, max, round, abs, sqrt, floor, ceil. Parameter yang dikendalikan rumus ditandai garis biru dan otomatis dihitung ulang saat parameter sumber berubah.</div><div id="prRows">${rows}</div><div class="pr-act"><button type="button" class="btn" onclick="paramRules.push({id:'${nf.includes("chassisLength") ? "chassisLength" : nf[0]}',expr:''});proParamDlgRefresh()">＋ Tambah rumus</button><button type="button" class="btn" onclick="paramRules.push({id:'chassisLength',expr:'chassisWidth*1.1'});proParamApplyAll()">Contoh</button></div><div class="pr-vars-t">Nama variabel (klik untuk menyisipkan ke rumus terakhir):</div><div class="pr-vars">${vars}</div>`;
   };
   window.proParamDlgRefresh = render;
-  window.proParamApplyAll = () => { pushUndoSnapshot(); proApplyRules(); readInputs(); computeGeometry(); renderCAD(); autoSaveLastState(); proParamMark(); render(); };
+  window.proParamApplyAll = () => { if (!proParamEditActive) pushUndoSnapshot(); proApplyRules(); readInputs(); computeGeometry(); renderCAD(); autoSaveLastState(); proParamMark(); render(); };
+  proInstallParamUndoHooks();
   window.proParamInsert = id => { const ins = document.querySelectorAll("#prRows .pr-row > input[type=text]"); const t = ins[ins.length - 1]; if (t) { t.value += (t.value && !/[+\-*/(]\s*$/.test(t.value) ? "*" : "") + id; t.focus(); } };
   proModal("Parameter &amp; Rumus", ""); render();
 }
@@ -7061,13 +8135,25 @@ function dxfParseLoops(text) {
   const L = text.replace(/\r/g, "").split("\n"), T = [];
   for (let i = 0; i + 1 < L.length; i += 2) T.push([parseInt(L[i].trim(), 10), L[i + 1].trim()]);
   let unitScale = 1;
-  for (let i = 0; i < T.length - 3; i++) if (T[i][0] === 9 && T[i][1] === "$INSUNITS") { const u = parseInt(T[i + 1][1], 10); unitScale = u === 1 ? 25.4 : u === 2 ? 304.8 : u === 5 ? 10 : u === 6 ? 1000 : 1; break; }
-  const segs = [], loops = [], arcPts = (cx, cy, r, a0, a1, n) => { const pts = []; let d = a1 - a0; if (d <= 0) d += 2 * Math.PI; for (let k = 0; k <= n; k++) { const a = a0 + d * k / n; pts.push({ x: cx + r * Math.cos(a), y: cy + r * Math.sin(a) }); } return pts; };
+  const dxfUnitToMm = { 0: 1, 1: 25.4, 2: 304.8, 3: 1609344, 4: 1, 5: 10, 6: 1000, 7: 1000000, 8: 0.0000254, 9: 0.0254, 10: 914.4, 11: 1e-7, 12: 1e-6, 13: 0.001, 14: 100, 15: 10000, 16: 100000, 17: 1e9, 18: 149597870700000, 19: 9.460730472e18, 20: 3.085677581e19 };
+  for (let i = 0; i < T.length - 3; i++) if (T[i][0] === 9 && T[i][1] === "$INSUNITS") { const u = parseInt(T[i + 1][1], 10); unitScale = Object.prototype.hasOwnProperty.call(dxfUnitToMm, u) ? dxfUnitToMm[u] : 1; break; }
+  // Tessellasi kurva dibatasi oleh sudut maksimum 5° dan sagitta maksimum 0,05 mm.
+  // Batas jumlah segmen mencegah file DXF ekstrem menghabiskan memori.
+  const dxfArcSegmentCount = (radius, sweep, maxSagitta = 0.05) => {
+    const r = Math.abs(Number(radius)), a = Math.abs(Number(sweep));
+    if (!Number.isFinite(r) || !Number.isFinite(a) || r < 1e-9 || a < 1e-9) return 1;
+    const byAngle = 5 * Math.PI / 180;
+    const ratio = Math.max(-1, Math.min(1, 1 - Math.min(maxSagitta, r) / r));
+    const bySagitta = 2 * Math.acos(ratio);
+    const step = Math.max(1e-6, Math.min(byAngle, bySagitta || byAngle));
+    return Math.max(1, Math.min(20000, Math.ceil(a / step)));
+  };
+  const segs = [], loops = [], arcPts = (cx, cy, r, a0, a1, n) => { const pts = []; let d = a1 - a0; if (d <= 0) d += 2 * Math.PI; n = Math.max(n || 1, dxfArcSegmentCount(r, d)); for (let k = 0; k <= n; k++) { const a = a0 + d * k / n; pts.push({ x: cx + r * Math.cos(a), y: cy + r * Math.sin(a) }); } return pts; };
   const bulgeArc = (p, q, b) => {
     if (Math.abs(b) < 1e-9) return [];
     const dx = q.x - p.x, dy = q.y - p.y, c = Math.hypot(dx, dy); if (c < 1e-9) return [];
     const th = 4 * Math.atan(b), r = c / (2 * Math.sin(Math.abs(th) / 2)), mx = (p.x + q.x) / 2, my = (p.y + q.y) / 2, h = r * Math.cos(th / 2), sg = b > 0 ? 1 : -1;
-    const cx = mx - sg * h * dy / c, cy = my + sg * h * dx / c, a0 = Math.atan2(p.y - cy, p.x - cx), n = Math.max(2, Math.ceil(Math.abs(th) / (Math.PI / 36))), out = [];
+    const cx = mx - sg * h * dy / c, cy = my + sg * h * dx / c, a0 = Math.atan2(p.y - cy, p.x - cx), n = dxfArcSegmentCount(r, th), out = [];
     for (let k = 1; k < n; k++) { const a = a0 + th * k / n; out.push({ x: cx + r * Math.cos(a), y: cy + r * Math.sin(a) }); }
     return out;
   };
@@ -7092,7 +8178,7 @@ function dxfParseLoops(text) {
       const type = T[i][1], o = {}; let k = i + 1;
       while (k < T.length && T[k][0] !== 0) { o[T[k][0]] = parseFloat(T[k][1]); k++; }
       if (type === "LINE") segs.push([{ x: o[10], y: o[20] }, { x: o[11], y: o[21] }]);
-      else { let d = (o[51] - o[50]) * Math.PI / 180; if (d <= 0) d += 2 * Math.PI; const n = Math.max(2, Math.ceil(d / (Math.PI / 36))), pts = arcPts(o[10], o[20], o[40], o[50] * Math.PI / 180, o[51] * Math.PI / 180, n); for (let q = 0; q + 1 < pts.length; q++) segs.push([pts[q], pts[q + 1]]); }
+      else { let d = (o[51] - o[50]) * Math.PI / 180; if (d <= 0) d += 2 * Math.PI; const n = dxfArcSegmentCount(o[40], d), pts = arcPts(o[10], o[20], o[40], o[50] * Math.PI / 180, o[51] * Math.PI / 180, n); for (let q = 0; q + 1 < pts.length; q++) segs.push([pts[q], pts[q + 1]]); }
       i = k; continue;
     }
     i++;
@@ -7112,6 +8198,29 @@ function dxfParseLoops(text) {
   }
   return { loops: loops.map(l => l.map(p => ({ x: p.x * unitScale, y: p.y * unitScale }))).filter(l => l.length >= 3 && l.every(p => Number.isFinite(p.x) && Number.isFinite(p.y))), unitScale };
 }
+function dxfClassifyLoops(loops) {
+  const valid = (Array.isArray(loops) ? loops : []).filter(poly => Array.isArray(poly) && poly.length >= 3 && poly.every(p => Number.isFinite(p.x) && Number.isFinite(p.y)) && Math.abs(chPolyArea(poly)) > 1e-8);
+  const area = valid.map(poly => Math.abs(chPolyArea(poly)));
+  const inside = (pt, poly) => {
+    let hit = false;
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      const a = poly[j], b = poly[i];
+      if (lfPointOnSegment(pt, a, b, 1e-8)) return true;
+      if ((a.y > pt.y) !== (b.y > pt.y) && pt.x < (b.x - a.x) * (pt.y - a.y) / (b.y - a.y) + a.x) hit = !hit;
+    }
+    return hit;
+  };
+  return valid.map((poly, i) => {
+    const parentCandidates = valid.map((other, j) => ({ j, area: area[j] })).filter(o => o.j !== i && o.area > area[i] + 1e-8 && inside(poly[0], valid[o.j]));
+    parentCandidates.sort((a, b) => a.area - b.area);
+    return { poly, area: area[i], parent: parentCandidates.length ? parentCandidates[0].j : -1, depth: parentCandidates.length ? 1 : 0 };
+  }).map((item, i, all) => {
+    let depth = 0, parent = item.parent, guard = 0;
+    while (parent >= 0 && guard++ < all.length) { depth++; parent = all[parent] ? all[parent].parent : -1; }
+    return { ...item, depth, role: depth % 2 ? "hole" : "island" };
+  });
+}
+
 function handleChassisDxfImport(event) {
   const file = event.target.files && event.target.files[0]; if (!file) return;
   const r = new FileReader();
@@ -7119,14 +8228,20 @@ function handleChassisDxfImport(event) {
     try {
       const { loops, unitScale } = dxfParseLoops(String(e.target.result));
       if (!loops.length) return showToast("⚠️ Tidak ada kontur tertutup (LWPOLYLINE/POLYLINE/LINE/ARC) di file DXF.");
-      loops.sort((a, b) => Math.abs(chPolyArea(b)) - Math.abs(chPolyArea(a)));
-      let poly = chCleanPoly(loops[0]); if (chPolyArea(poly) < 0) poly = poly.slice().reverse();
+      const classified = dxfClassifyLoops(loops);
+      if (!classified.length) return showToast("⚠️ Tidak ada kontur DXF valid.");
+      const outerItem = classified.reduce((best, item) => !best || item.area > best.area ? item : best, null);
+      const outerIndex = classified.indexOf(outerItem);
+      const innerCount = classified.filter(item => item.role === "hole" && item.depth === 1 && item.parent === outerIndex).length;
+      if (innerCount) return showToast(`⚠️ Ditemukan ${innerCount} kontur lubang di dalam sasis. Import lubang DXF belum didukung oleh model sasis bebas; impor dibatalkan agar lubang tidak hilang. Hapus/ekspor lubang terpisah atau gunakan geometri lubang RoboCAD.`);
+      if (classified.length > 1) return showToast(`⚠️ DXF berisi ${classified.length} kontur terpisah/bertingkat. Import sasis hanya menerima satu kontur luar; proses dibatalkan agar geometri tambahan tidak hilang.`);
+      let poly = chCleanPoly(outerItem.poly); if (chPolyArea(poly) < 0) poly = poly.slice().reverse();
       if (poly.length < 3 || Math.abs(chPolyArea(poly)) < 100) return showToast("⚠️ Kontur terlalu kecil.");
       if (lfPolySelfIntersects(poly)) return showToast("⚠️ Kontur terluar saling bersilangan; rapikan di CAD asal.");
       const bb = chPolyBBox(poly), cx = (bb.x0 + bb.x1) / 2, cy = (bb.y0 + bb.y1) / 2;
       poly = poly.map(p => ({ x: +(p.x - cx).toFixed(3), y: +(p.y - cy).toFixed(3) }));
-      pushUndoSnapshot(); customChassisPoly = poly; chSelPt = 0; chBlank = false; $("chassisShape").value = "custom"; chCommit(true); fitView(true);
-      showToast(`📥 Kontur sasis diimpor: ${poly.length} titik, ${(bb.x1 - bb.x0).toFixed(1)} × ${(bb.y1 - bb.y0).toFixed(1)} mm${unitScale !== 1 ? " (satuan dikonversi)" : ""}; ${loops.length - 1} kontur lain diabaikan (dianggap lubang).`);
+      pushUndoSnapshot(); customChassisPoly = poly; customChassisConstraints = []; chSelPt = 0; chBlank = false; $("chassisShape").value = "custom"; chCommit(true); fitView(true);
+      showToast(`📥 Kontur sasis diimpor: ${poly.length} titik, ${(bb.x1 - bb.x0).toFixed(1)} × ${(bb.y1 - bb.y0).toFixed(1)} mm${unitScale !== 1 ? " (satuan dikonversi)" : ""}.`);
     } catch (err) { showToast("⚠️ Gagal membaca DXF: " + err.message); }
     event.target.value = "";
   };
