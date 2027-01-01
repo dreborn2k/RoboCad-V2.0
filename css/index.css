@@ -380,3 +380,31 @@ body.theme-light .zcap-pill,body.theme-light .zcap-popup{background:#fff!importa
 body.theme-light .zcap-btn:not(.zcap-3d),body.theme-light .zcap-pop-btn{color:#0f172a}
 body.theme-light .zcap-pop-btn{background:#f1f5f9;border-color:#cbd5e1}
 @media print{.zcap-wrap{display:none!important}}
+
+/* ===== Production Gate badge & modal ===== */
+.gate-badge{
+  display:inline-flex;align-items:center;gap:6px;
+  height:28px;padding:0 10px 0 8px;margin-left:8px;
+  border-radius:999px;border:1px solid transparent;
+  font-size:11px;font-weight:700;cursor:pointer;
+  background:rgba(30,41,59,0.85);color:var(--text-main);
+  transition:background .15s,border-color .15s,color .15s;
+  white-space:nowrap;max-width:220px;
+}
+.gate-badge:hover{filter:brightness(1.08)}
+.gate-dot{width:8px;height:8px;border-radius:50%;flex-shrink:0}
+.gate-score{font-family:var(--font-mono);font-size:10.5px;opacity:.85;margin-left:2px}
+.gate-0{border-color:rgba(239,68,68,0.55);background:rgba(127,29,29,0.35);color:#fecaca}
+.gate-0 .gate-dot{background:#ef4444;box-shadow:0 0 6px #ef4444}
+.gate-1{border-color:rgba(245,158,11,0.55);background:rgba(120,53,15,0.35);color:#fde68a}
+.gate-1 .gate-dot{background:#f59e0b;box-shadow:0 0 6px #f59e0b}
+.gate-2{border-color:rgba(34,197,94,0.55);background:rgba(20,83,45,0.35);color:#bbf7d0}
+.gate-2 .gate-dot{background:#22c55e;box-shadow:0 0 6px #22c55e}
+body.theme-light .gate-0{background:#fee2e2;color:#991b1b;border-color:#fca5a5}
+body.theme-light .gate-1{background:#fef3c7;color:#92400e;border-color:#fcd34d}
+body.theme-light .gate-2{background:#dcfce7;color:#166534;border-color:#86efac}
+@media (max-width:720px){
+  .gate-badge .gate-score{display:none}
+  .gate-badge{padding:0 8px;max-width:140px}
+  #gateLabel{overflow:hidden;text-overflow:ellipsis}
+}

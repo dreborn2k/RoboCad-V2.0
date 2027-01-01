@@ -891,3 +891,15 @@ body.sim-full .viewport-wrap{height:100vh;height:100dvh}
 #menuLayers .lt-cat{margin-bottom:1px}
 #menuLayers > .layer-tree{min-height:60px;max-height:min(46vh,320px)}
 #menuLayers .drop-sep{margin:2px 0}
+
+
+/* 3D assembly inspection report */
+.assembly-inspection-box{max-width:560px;max-height:min(88vh,760px);overflow:hidden}
+.inspect-summary{padding:9px 11px;border:1px solid var(--border);border-radius:8px;background:var(--bg-card);font-size:12px;font-weight:800;line-height:1.45;color:var(--text-main)}
+.inspect-results{display:flex;flex-direction:column;gap:6px;max-height:42vh;overflow:auto;padding-right:2px}
+.inspect-result{padding:8px 10px;border-radius:7px;font-size:11px;line-height:1.45;border:1px solid var(--border);overflow-wrap:anywhere}
+.inspect-result.ok{color:#34d399;background:rgba(16,185,129,.09);border-color:rgba(16,185,129,.3)}
+.inspect-result.warn{color:#fbbf24;background:rgba(245,158,11,.08);border-color:rgba(245,158,11,.28)}
+.inspect-result.bad{color:#f87171;background:rgba(239,68,68,.09);border-color:rgba(239,68,68,.3)}
+.inspect-result.note{color:var(--text-muted);background:var(--bg-card)}
+.inspect-disclaimer{font-size:10px;line-height:1.5;white-space:normal}
