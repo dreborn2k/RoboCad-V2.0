@@ -11,7 +11,7 @@
 <meta name="apple-mobile-web-app-title" content="RoboCAD">
 <link rel="manifest" href="./manifest.json">
 <title>RoboCAD Design — By DmarchX Robotic</title>
-<link rel="stylesheet" href="css/index.css?v=20270101a">
+<link rel="stylesheet" href="css/index.css?v=20270101c">
 </head>
 <body>
 <input type="file" id="openDesignFileInput" accept=".json,.robocad.json" style="display:none;" onchange="handleFileImport(event)">
@@ -722,12 +722,21 @@
         <button type="button" class="ctx-btn" onclick="hideCtxBar()">✓</button>
       </div>
       <div class="cursor-badge" id="cursorBadge">X: <b>0.0</b> Y: <b>0.0</b> mm</div>
-      <div class="zoom-capsule">
-        <button type="button" class="zoom-cap-btn zoom-cap-3d" onclick="openViewer3D()" title="Buka Pratinjau Interaktif 3D (viewer_3d.html)">3D</button>
-        <div class="zoom-cap-sep"></div>
-        <button type="button" class="zoom-cap-btn" onclick="stepZoom(1.2)" title="Zoom In">+</button>
-        <button type="button" class="zoom-cap-btn" onclick="stepZoom(0.83)" title="Zoom Out">−</button>
-        <button type="button" class="zoom-cap-btn" onclick="fitView()" title="Fit View">⌖</button>
+      <div class="zcap-wrap" onclick="event.stopPropagation()">
+        <div class="zcap-popup" id="zoomPopupMenu">
+          <div class="zcap-grid">
+            <button type="button" class="zcap-pop-btn" onclick="stepZoom(1.2)" title="Zoom In">🔍+</button>
+            <button type="button" class="zcap-pop-btn" onclick="stepZoom(0.83)" title="Zoom Out">🔍−</button>
+          </div>
+          <div class="zcap-grid one">
+            <button type="button" class="zcap-pop-btn" onclick="fitView()" title="Fit View">⌖ FIT</button>
+          </div>
+        </div>
+        <div class="zcap-pill">
+          <button type="button" class="zcap-btn zcap-3d" onclick="openViewer3D()" title="Buka Pratinjau Interaktif 3D (viewer_3d.html)">3D</button>
+          <div class="zcap-div"></div>
+          <button type="button" class="zcap-btn zcap-trigger" id="zoomCapTrigger" onclick="toggleZoomPopup(event)" title="Zoom & Fit">🔍 ▴</button>
+        </div>
       </div>
       <canvas id="cadCanvas"></canvas>
     </div>
@@ -912,6 +921,6 @@
 
 <div id="toast">Notifikasi</div>
 
-<script src="js/index.js?v=20270101a"></script>
+<script src="js/index.js?v=20270101c"></script>
 </body>
 </html>

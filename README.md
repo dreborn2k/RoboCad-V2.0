@@ -229,3 +229,9 @@ Kedalaman tab dinding di sudut non-90° dulu `(tebal + 2·cot)/sinθ` sehingga u
 
 ## Dropdown viewer tidak tertutup footer (1 Jan 2027)
 Tinggi maksimum dropdown Layer/Material/Studio kini dihitung dari posisi tombol sampai tepi atas footer (`.bottom-hud`), sehingga menu yang panjang bisa di-scroll dan tidak masuk di bawah footer.
+
+## Kapsul 3D + Zoom di editor 2D (1 Jan 2027)
+Tombol 3D, +, −, ⌖ di kanan bawah kanvas diganti kapsul mengambang seperti viewer 3D: `[3D] | [🔍 ▴]`. Menekan 🔍 membuka pop-up berisi 🔍+, 🔍−, dan ⌖ FIT; pop-up menutup saat menekan di luar. Fungsi zoom/fit tetap sama (`stepZoom`, `fitView`).
+
+## Panel bawah menutup saat kanvas diketuk (1 Jan 2027)
+Di layar HP (<768 px), mengetuk kanvas menutup panel pengaturan (bottom sheet). Menggeser, mencubit (zoom), atau menahan tidak menutupnya. Layar lebar tidak berubah.
