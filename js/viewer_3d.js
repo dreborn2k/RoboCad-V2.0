@@ -1635,6 +1635,7 @@ function toggleDropMenu(menuId, btn, ev) {
   if (!wasOpen) {
     const r = btn.getBoundingClientRect();
     menu.style.top = `${r.bottom + 6}px`;
+    { const hud = document.querySelector(".bottom-hud"), lim = (hud ? hud.getBoundingClientRect().top : window.innerHeight) - 8; menu.style.maxHeight = `${Math.max(120, lim - (r.bottom + 6))}px`; }   // jangan menjulur ke bawah footer
     if (menu.classList.contains("align-right")) {
       menu.style.right = `${Math.max(10, window.innerWidth - r.right)}px`;
       menu.style.left = "auto";
