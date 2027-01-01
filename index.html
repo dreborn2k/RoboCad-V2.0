@@ -11,7 +11,7 @@
 <meta name="apple-mobile-web-app-title" content="RoboCAD">
 <link rel="manifest" href="./manifest.json">
 <title>RoboCAD Design — By DmarchX Robotic</title>
-<link rel="stylesheet" href="css/index.css?v=20270101e">
+<link rel="stylesheet" href="css/index.css?v=20270101g">
 </head>
 <body>
 <input type="file" id="openDesignFileInput" accept=".json,.robocad.json" style="display:none;" onchange="handleFileImport(event)">
@@ -983,11 +983,16 @@
       <span id="prodGateScore" style="font-family:var(--font-mono);font-weight:800;font-size:14px;color:var(--accent);white-space:nowrap;">—</span>
     </div>
     <div class="audit-list" id="prodGateBody" style="max-height:42vh;"></div>
+    <div id="prodGateOverride" style="display:none;margin-top:8px;">
+      <div class="spec-box" style="font-size:11px;border-color:#f59e0b;">Semua kegagalan di atas adalah <b>aturan desain</b> (bukan kontur/geometri rusak), jadi file DXF tetap valid. Anda boleh mengekspor tetap, tetapi robot mungkin tidak sesuai aturan desain.</div>
+      <label style="display:flex;align-items:flex-start;gap:8px;margin:8px 0;font-size:12px;cursor:pointer;"><input type="checkbox" id="prodGateOverrideCheck" onchange="onGateOverrideCheck()" style="margin-top:2px;"> Saya paham kegagalan di atas dan tetap ingin mengekspor.</label>
+      <button type="button" class="btn btn-success" id="prodGateOverrideBtn" onclick="runGateOverride()" disabled style="width:100%;">⚠️ Ekspor Tetap</button>
+    </div>
     <div class="grid-2" style="margin-top:10px;">
       <button type="button" class="btn" onclick="closeModals();openDesignCheckModal()">🩺 Check Design Lengkap</button>
       <button type="button" class="btn btn-primary" onclick="closeModals()">Tutup</button>
     </div>
-    <div class="spec-box" style="margin-top:8px;font-size:11px;">Export DXF / Nesting / Lembar Gambar diblokir sampai semua masalah kritis berstatus LULUS. Lembar Uji Kerf tetap bisa digenerate.</div>
+    <div class="spec-box" style="margin-top:8px;font-size:11px;">Export DXF / Nesting / Lembar Gambar diblokir sampai masalah kritis berstatus LULUS; kegagalan aturan desain saja boleh diekspor tetap dengan konfirmasi. Kegagalan geometri tetap memblokir. Lembar Uji Kerf tetap bisa digenerate.</div>
   </div>
 </div>
 
@@ -1010,6 +1015,6 @@
 
 <div id="toast">Notifikasi</div>
 
-<script src="js/index.js?v=20270101e"></script>
+<script src="js/index.js?v=20270101g"></script>
 </body>
 </html>

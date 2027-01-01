@@ -623,3 +623,9 @@ Seluruh 13 skrip `tests/*_regression.py` lulus: **199 assertion headless** dan *
 
 ## Integrasi update Material Profile + Production Gate dengan Lembar Gambar halaman 2 (1 Jan 2027)
 Lembar Gambar Teknik kini berisi halaman 2 (dan seterusnya): tata letak potong semua bagian (sasis, Deck 2, dinding, pad mezanine) skala 1:1 pada lembar bahan sesuai pengaturan Nesting. Pad mezanine (`PD-*`, layer MEZZ_*) ikut di Nesting/DXF nesting.
+
+### Production Gate: Ekspor Tetap untuk kegagalan aturan desain (1 Jan 2027)
+Gate memblokir ekspor bila ada status `fail`. Agar preset/desain awal tetap bisa diekspor, kegagalan **aturan desain** saja (`cog`, `elec`, `motor`, `wallholes`, `volt`) kini menampilkan tombol **⚠️ Ekspor Tetap** yang aktif setelah mencentang konfirmasi. Kegagalan **geometri** (kontur bersilang, slot menembus tepi, offset kerf tidak valid, dll.) tetap memblokir tanpa opsi lewati. Uji: `python tests/gate_override_regression.py`.
+
+## Slot dinding tembus di tepi Deck 2
+Dinding yang lebih tinggi dari spacer (H > spacer + 0,5 mm) menembus Deck 2 dan mendapat coakan tembus. Sebelumnya, bila dinding itu berada di tepi Deck 2 sehingga keempat sudut strip coakan berada di luar plat (garis tengahnya tetap melintasi plat), coakan dibuang diam-diam: Deck 2 tanpa slot dan audit lolos. Sekarang coakan tetap dibuat dan audit "Slot Dinding di Deck 2" melaporkan masalah (mis. "memutus Deck 2"). Untuk sambungan tab-slot seperti Deck 1, samakan tinggi dinding dengan tinggi spacer (±0,5 mm). Tes: `tests/upper_slot_regression.py`.
