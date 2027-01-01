@@ -7167,3 +7167,31 @@ function drawSumoFeatures() {
   f.sensors.forEach(s => { ctx.strokeStyle = "#22d3ee"; ctx.beginPath(); ctx.arc(s.x, s.y, 2, 0, Math.PI * 2); ctx.stroke(); const r = 12, rad = s.a * Math.PI / 180; ctx.beginPath(); ctx.moveTo(s.x, s.y); ctx.lineTo(s.x + Math.sin(rad) * r, s.y + Math.cos(rad) * r); ctx.stroke(); });
   ctx.restore();
 }
+
+
+/* ===== Pop-up zoom mengambang (kapsul kanan bawah) ===== */
+function closeZoomPopup() { const pop = $("zoomPopupMenu"), trig = $("zoomCapTrigger"); if (pop) pop.classList.remove("open"); if (trig) trig.classList.remove("active"); }
+function toggleZoomPopup(ev) {
+  if (ev) ev.stopPropagation();
+  const pop = $("zoomPopupMenu"), trig = $("zoomCapTrigger"); if (!pop) return;
+  const willOpen = !pop.classList.contains("open");
+  closeZoomPopup();
+  if (willOpen) { pop.classList.add("open"); if (trig) trig.classList.add("active"); }
+}
+window.addEventListener("click", closeZoomPopup);
+document.addEventListener("pointerdown", e => { if (!e.target.closest || !e.target.closest(".zcap-wrap")) closeZoomPopup(); }, true);
+
+/* ===== Ketuk kanvas -> panel pengaturan (bottom sheet) menutup otomatis (layar HP) ===== */
+(function () {
+  let down = null, multi = false;
+  const active = new Set();
+  canvas.addEventListener("pointerdown", e => { active.add(e.pointerId); if (active.size > 1) multi = true; if (active.size === 1) { multi = false; down = { x: e.clientX, y: e.clientY, t: Date.now() }; } }, true);
+  const end = e => {
+    active.delete(e.pointerId);
+    if (!down || multi || active.size) { if (!active.size) down = null; return; }
+    const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y), dt = Date.now() - down.t; down = null;
+    if (moved <= 8 && dt < 600 && window.innerWidth < 768 && !mobileSheetCollapsed) setMobileSheetCollapsed(true);   // hanya ketukan, bukan geser/cubit/tahan
+  };
+  canvas.addEventListener("pointerup", end, true);
+  canvas.addEventListener("pointercancel", e => { active.delete(e.pointerId); if (!active.size) down = null; }, true);
+})();
