@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#0B0F19">
 <link rel="icon" href="data:,">
 <title>RoboCAD 3D Viewer — By DmarchX Robotic</title>
-<link rel="stylesheet" href="css/viewer_3d.css?v=20270101c">
+<link rel="stylesheet" href="css/viewer_3d.css?v=20270101e">
 </head>
 <body>
 <input type="file" id="jsonImport3D" accept=".json,.robocad.json" style="display:none" onchange="handleImport3DJson(event)">
@@ -66,6 +66,8 @@
           <div class="drop-sep"></div>
           <div class="drop-sec-title">Exploded View: <span id="explodeValLbl">0 mm</span></div>
           <input type="range" id="explodeSlider" min="0" max="60" value="0" step="1" oninput="setExplodeDistance(this.value)">
+          <div class="drop-sep"></div>
+          <button type="button" class="drop-item" onclick="closeAllMenus();inspectAssembly3D()"><span>🔎 Periksa Assembly 3D</span><strong>CHECK</strong></button>
         </div>
       </div>
 
@@ -520,12 +522,23 @@
   </div>
 </div>
 
+<div class="modal-backdrop" id="assemblyInspectionModal" onclick="if(event.target===this)closeAssemblyInspection3D()">
+  <div class="modal-box assembly-inspection-box">
+    <div class="modal-header"><span>🔎 Pemeriksaan Assembly 3D</span><button type="button" class="hdr-btn" onclick="closeAssemblyInspection3D()">✕</button></div>
+    <div id="assemblyInspectionSummary" class="inspect-summary">Menunggu pemeriksaan.</div>
+    <div id="assemblyInspectionStatus" class="spec-box"></div>
+    <div id="assemblyInspectionResults" class="inspect-results"></div>
+    <div class="spec-box inspect-disclaimer">Pemeriksaan interferensi memakai bounding box (AABB), bukan Boolean mesh. Hasil “kandidat interferensi” harus diperiksa secara visual; bentuk kompleks dapat menghasilkan false positive/false negative. Kontak mounting yang disengaja tidak seluruhnya dinilai.</div>
+    <button type="button" class="hdr-btn primary" onclick="closeAssemblyInspection3D()">Tutup</button>
+  </div>
+</div>
+
 <div id="toast">Notifikasi</div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/exporters/GLTFExporter.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/occt-import-js@0.0.12/dist/occt-import-js.js"></script>
-<script src="js/viewer_3d.js?v=20270101c"></script>
+<script src="js/viewer_3d.js?v=20270101e"></script>
 </body>
 </html>

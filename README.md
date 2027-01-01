@@ -98,6 +98,25 @@ Tombol **✏️ Jadikan Pad Bebas** (panel Ban/GC, muncul saat dinamo N20/GA12 d
 
 **Check Design / Analisa:** audit desain dengan status lulus, peringatan, atau gagal beserta rumus dan hasilnya. Mencakup berat, pusat massa, kecepatan, torsi, traksi, ground clearance, tabrakan komponen, slot dinding, dan bracket dinamo. Spesifikasi robot (kecepatan, torsi, dan lain-lain) ikut tertulis di report.
 
+**Production Gate:** gerbang kesiapan potong sebelum export produksi (DXF, Nesting, SVG, Lembar Gambar). Badge di header menampilkan status:
+- **Belum Layak** (merah) — ada masalah kritis (kontur, tabrakan dinamo, lubang dinding, pad, caster, dll.). Export diblokir; perbaiki dulu lewat auto-fix.
+- **Perlu Revisi** (oranye) — kritis lulus, masih ada peringatan penting atau belum generate Lembar Uji Kerf. Export diizinkan setelah konfirmasi.
+- **Siap Potong** (hijau) — semua kritis + peringatan penting lulus.
+
+Lembar Uji Kerf selalu bisa diekspor (bahkan saat Belum Layak) agar bisa kalibrasi mesin. Setelah Lembar Uji digenerate, status tersimpan di file desain (`meta.production.couponGeneratedAt`).
+
+**Check Design → Kerf & Toleransi Fit:** memeriksa nilai kerf (0 / terlalu besar), clearance dinding vs kerf, diameter lubang M3 setelah kompensasi, fitur kecil dibanding kerf, status Lembar Uji, dan selisih terhadap `measuredKerf` bila ada. Status **fail** (mis. lubang M3 efektif < 2,7 mm) memblokir Production Gate; **warn** menurunkan status ke Perlu Revisi.
+
+### Validasi geometri produksi (audit polygon, offset kerf, dan tab-slot)
+
+Pemeriksaan tambahan pada Production Gate:
+- **Kontur polygon:** mendeteksi sisi dengan panjang nol, luas polygon mendekati nol, titik/segmen non-finite, persilangan antar-segmen, sentuhan non-adjacent, serta segmen berurutan yang overlap balik/kolinear. Garis lurus kolinear yang berlanjut normal tetap diperbolehkan.
+- **Offset kerf:** memeriksa polygon sumber dan hasil kompensasi untuk kontur luar sasis, potongan dalam (weight reduction/zip-tie), kontur Deck 2, dan slot Deck 2. Hasil offset harus tetap finite, tidak degeneratif/berpotongan, tidak membalik orientasi, dan tidak menghasilkan sisi di bawah 0,05 mm. Offset yang tidak valid berstatus **fail** dan memblokir ekspor produksi.
+- **Tab-slot Deck 2:** slot yang keluar/menembus tepi plat atau terlalu dekat dengan lubang spacer kini berstatus **fail**, bukan sekadar peringatan, sehingga ekspor tidak dapat dilanjutkan sebelum geometri sambungan diperbaiki.
+- Pemeriksaan polygon ini merupakan validasi geometri 2D sebelum ekspor; bukan simulasi lintasan toolpath, kompensasi controller CNC, atau verifikasi hasil potong mesin.
+
+**Regression test geometri:** jalankan `python tests/geometry_regression.py` dari folder `RoboCAD`. Tes ini memeriksa polygon valid, bow-tie, overlap kolinear, titik penutup duplikat, titik berulang non-adjacent, dan offset kerf persegi. Membutuhkan Python 3 dan Node.js di PATH. Tes browser terpisah tetap dijalankan melalui `python tests/run_tests.py` bila Playwright dan browser Chromium sudah terpasang.
+
 ## Ekspor
 
 | Ekspor | Isi |
@@ -145,7 +164,7 @@ Tombol **Simulator** menampilkan arena dan menggerakkan robot sesuai desain.
 - Hasil optimasi PID adalah perkiraan dari model simulator, bukan jaminan di robot nyata.
 - Pembacaan lintasan dari foto paling baik untuk garis gelap di latar terang. Foto dengan bayangan atau garis bercabang bisa gagal.
 - Ukuran gearbox TT dan beberapa ukuran dinamo diambil dari gambar dimensi yang dikirim pengguna. Ukur komponen asli dengan jangka sorong sebelum memotong.
-- DXF dan model 3D belum diperiksa di software CAD atau pada mesin potong. Cek ulang sebelum produksi.
+- Validasi polygon/offset kerf di Production Gate adalah pemeriksaan geometris internal, bukan pengganti pemeriksaan DXF di software CAD/CAM, simulasi toolpath, atau uji potong mesin. Tetap buka DXF di software CAD/CAM dan lakukan uji coupon sebelum produksi penuh.
 
 ## Bila tampilan atau tombol tidak berubah setelah update
 
@@ -235,3 +254,372 @@ Tombol 3D, +, −, ⌖ di kanan bawah kanvas diganti kapsul mengambang seperti v
 
 ## Panel bawah menutup saat kanvas diketuk (1 Jan 2027)
 Di layar HP (<768 px), mengetuk kanvas menutup panel pengaturan (bottom sheet). Menggeser, mencubit (zoom), atau menahan tidak menutupnya. Layar lebar tidak berubah.
+
+## Audit DXF, Nesting, Koordinat & Kerf (1 Jan 2027)
+
+Perbaikan dan pemeriksaan lanjutan:
+- **Nesting DXF tidak lagi mengekspor hasil parsial** ketika satu atau lebih komponen tidak muat pada lembar bahan. Ekspor dibatalkan dan nama komponen yang tidak muat ditampilkan agar pengguna dapat memperbesar lembar atau menyesuaikan jarak.
+- **Transformasi koordinat nesting dipisahkan** ke `nestTransformPoint()` agar posisi normal dan rotasi 90° dapat diuji secara terisolasi. Transformasi mempertahankan titik asal bounding box, menempatkan hasil rotasi dalam batas lebar/tinggi yang sudah ditukar, serta memberi offset antarlembar pada sumbu X.
+- **Audit offset kerf diperluas** ke seluruh kontur luar dan sambungan dalam panel dinding serta pad mezanine, selain kontur sasis dan Deck 2. Tujuannya agar geometri yang dikompensasi ketika ekspor DXF juga diperiksa sebelum dinyatakan siap.
+- Regression baru: `python tests/export_regression.py` menguji transformasi normal/rotasi, kondisi nesting kosong/tidak muat, guard ekspor, dan cakupan audit kerf.
+- Regression polygon tetap tersedia: `python tests/geometry_regression.py`.
+
+### Batas verifikasi
+- Pemeriksaan otomatis Node.js dan regression headless memverifikasi helper serta guard berdasarkan source aktual.
+- Pengujian round-trip melalui aplikasi CAD/CAM eksternal dan pengujian mesin fisik belum dilakukan. Sebelum produksi, buka DXF di aplikasi target, periksa unit mm, layer, kontur, lubang, serta lakukan potong coupon untuk memvalidasi kerf dan clearance.
+- Nesting RoboCAD tetap menggunakan shelf packing berbasis bounding box; ini aman secara konservatif untuk jarak antar bounding box, tetapi tidak menjamin pemakaian bahan paling optimal.
+
+## Audit Import DXF, Export DXF & Round-trip (1 Jan 2027)
+
+Perbaikan dan pengujian lanjutan:
+- **Bug ekspor nesting multi-lembar diperbaiki:** label part pada lembar kedua dan seterusnya sebelumnya memakai variabel `ox` di luar cakupan blok sehingga dapat memicu `ReferenceError` saat ekspor. Offset label sekarang dihitung dari `pl.sheet * (r.W + 40)`, konsisten dengan transformasi geometri part.
+- **Parser DXF diuji pada beberapa representasi kontur:** `LWPOLYLINE` tertutup, `POLYLINE` klasik dengan `VERTEX`, rangkaian `LINE`, serta kombinasi `ARC` dan `LINE` yang membentuk loop tertutup.
+- **Konversi unit diperluas:** `$INSUNITS` DXF 0–20 dipetakan ke mm (unitless diasumsikan mm), termasuk inch, feet, miles, cm, m, km, mil, yard, micron, dan unit astronomi. Seluruh 21 kode unit diuji.
+- **Bulge diuji:** segmen busur pada `LWPOLYLINE` ditessellasi menjadi titik-titik kontur.
+- **Akurasi kurva ditingkatkan:** tessellasi `ARC` dan `bulge` kini memakai batas sudut maksimum 5° sekaligus batas sagitta/chord error sekitar 0,05 mm. Jumlah segmen dibatasi maksimum 20.000 per kurva untuk mencegah file ekstrem menghabiskan memori. Pada kurva yang mencapai batas tersebut, toleransi 0,05 mm tidak dijamin; periksa file sumber atau pecah kurva sebelum produksi.
+- **Regression kurva adaptif:** ditambahkan pengujian ARC radius 1.000 mm untuk memastikan jumlah segmen bertambah dan deviasi chord terukur tidak melebihi sekitar 0,05 mm.
+- Regression: `python tests/dxf_roundtrip_regression.py` menguji parser DXF, 21 kode konversi unit, bulge, ARC adaptif, rangkaian LINE, dan ekspor nesting pada lembar kedua.
+
+### Batasan yang perlu diketahui
+- Impor kontur sasis saat ini memilih loop dengan luas absolut terbesar sebagai kontur luar. Loop lain dilaporkan sebagai kontur yang diabaikan; lubang dari loop tambahan belum dimasukkan sebagai fitur lubang sasis secara otomatis.
+- ARC dan bulge dikonversi menjadi segmen garis, sehingga geometri kurva tetap merupakan aproksimasi poligonal. Tessellasi adaptif menargetkan sagitta sekitar 0,05 mm dan sudut maksimum 5°, dengan batas 20.000 segmen per kurva. File dengan kurva ekstrem dapat mencapai batas segmen sehingga toleransi target tidak dijamin.
+- Pengujian dilakukan terhadap parser dan fungsi ekspor RoboCAD menggunakan Node.js; belum merupakan verifikasi round-trip dengan AutoCAD, LibreCAD, QCAD, atau perangkat lunak CAM eksternal.
+- DXF produksi tetap perlu dibuka di perangkat lunak CAM target untuk memeriksa satuan, layer, kontur, dan toolpath sebelum pemotongan.
+
+## Audit Hole Recognition & Polygon Collision (2027-01-01)
+
+### Perubahan
+- Menambahkan `dxfClassifyLoops()` untuk mengelompokkan kontur DXF berdasarkan containment/nesting dan kedalaman: kontur luar/material, hole, serta island di dalam hole.
+- Import DXF sasis bebas sekarang **menolak** file yang memiliki kontur tambahan (termasuk hole di dalam kontur luar) alih-alih diam-diam membuangnya. Alasannya: model `customChassisPoly` saat ini hanya menyimpan satu kontur luar dan belum memiliki penyimpanan hole DXF. Ini mencegah lubang produksi hilang tanpa pemberitahuan.
+- Memperketat `cpPolysOverlap()` agar persinggungan tepi atau titik juga dihitung sebagai collision, bukan hanya overlap area atau crossing yang proper.
+- Menambahkan `tests/hole_collision_regression.py` untuk menguji nesting loop DXF dan kasus collision.
+
+### Batasan yang diketahui
+- Hole DXF belum diimpor menjadi fitur lubang yang dapat diedit. Import dengan hole/multi-contour sekarang dibatalkan dengan pesan yang jelas; dukungan penyimpanan dan editing hole membutuhkan perluasan model geometri serta UI, sehingga tidak dilakukan diam-diam dalam audit ini.
+- Klasifikasi contour menggunakan containment titik dan area polygon hasil tessellasi; file DXF dengan kontur saling bersinggungan/berimpit tetap perlu diperbaiki di CAD sumber.
+- `cpPolysOverlap()` mendeteksi collision termasuk boundary contact. Fungsi ini tidak menghitung jarak clearance minimum; pemeriksaan clearance terpisah masih diperlukan untuk toleransi manufaktur.
+- Belum dilakukan round-trip pada AutoCAD/LibreCAD/QCAD atau uji potong fisik.
+
+### Regression test
+Jalankan dari folder `RoboCAD`:
+
+```bash
+python tests/geometry_regression.py
+python tests/export_regression.py
+python tests/dxf_roundtrip_regression.py
+python tests/hole_collision_regression.py
+node --check js/index.js
+node --check js/viewer_3d.js
+```
+
+Hasil pada audit ini: polygon/kerf 9 assertion; DXF nesting/export 9 assertion; DXF parser/INSUNITS/kurva/nesting 40 assertion; hole recognition/collision 10 assertion. Total 68 assertion Python/Node regression lulus. Browser end-to-end dan software CAD eksternal belum diverifikasi.
+
+## Audit Core CAD 2D: drawing engine, transformasi, snapping, Undo/Redo (1 Jan 2027)
+
+### Temuan dan perbaikan
+- **FIT pada viewport kecil/desain besar:** cabang `fitView()` saat tampilan ortografik dimatikan sebelumnya membatasi zoom minimum ke `0.75`. Pada kanvas kecil atau sasis besar, batas ini dapat memaksa objek lebih besar daripada viewport sehingga perintah FIT tidak benar-benar memuat seluruh desain. Batas minimum diselaraskan menjadi `0.25`.
+- **Batas zoom tidak konsisten:** kontrol zoom tombol dan pinch sebelumnya berhenti di `0.5`, sedangkan cabang FIT ortografik dapat menghasilkan zoom `0.35`. Batas zoom tombol dan pinch kini juga `0.25`, sehingga pengguna dapat memperkecil tampilan sampai batas yang sama dengan FIT.
+- **Transformasi koordinat:** `screenToWorld()` diperiksa terhadap transformasi kanvas yang menggunakan pusat viewport, pan, zoom, dan pembalikan sumbu Y. Pengujian mengonfirmasi origin dan skala koordinat sesuai transformasi render.
+- **Undo/Redo:** mekanisme snapshot menyimpan payload desain, bukan posisi tampilan; kapasitas riwayat saat ini dibatasi `MAX_UNDO = 12`. Pengujian browser untuk interaksi Undo/Redo belum dapat dijalankan karena executable Chromium Playwright tidak tersedia pada lingkungan audit.
+- **Snapping:** source mengandung kandidat endpoint, midpoint, center, intersection, dan snapping komponen. Perhitungan intersection dibatasi pada jumlah edge di bawah 400 untuk menghindari biaya kuadratik berlebihan; perilaku pada desain besar tetap perlu diuji di browser.
+
+### Regression
+Jalankan:
+
+```bash
+python tests/core_cad_regression.py
+python tests/geometry_regression.py
+python tests/export_regression.py
+python tests/dxf_roundtrip_regression.py
+python tests/hole_collision_regression.py
+node --check js/index.js
+node --check js/viewer_3d.js
+```
+
+`tests/core_cad_regression.py` menjalankan fungsi aktual `fitView()`, `stepZoom()`, dan `screenToWorld()` dari source, dengan 5 assertion untuk FIT pada viewport kecil, batas zoom, serta transformasi koordinat.
+
+### Status verifikasi dan batasan
+- Core CAD source review dan regression helper: selesai untuk viewport/zoom/transformasi.
+- Seluruh regression Python yang tersedia: 73 assertion lulus pada lingkungan audit.
+- `tests/run_tests.py` (Playwright/browser self-test): **belum berjalan**; gagal saat meluncurkan Chromium karena executable browser tidak terpasang. Ini bukan hasil lulus.
+- Drag interaktif, snap pada objek kompleks, Undo/Redo melalui keyboard/touch, perubahan ukuran panel, serta performa desain besar tetap memerlukan pengujian end-to-end di browser desktop dan Android.
+- Tidak ada perubahan pada UI/layout atau algoritma geometri produksi dalam tahap ini.
+
+
+## Audit Assembly & Component Management (2027-01-01)
+
+Perbaikan pada modul penempatan komponen elektronik dan pemeriksaan tabrakan:
+
+- Transformasi komponen dari file proyek dinormalisasi saat proyek dibuka. Nilai X/Y non-finite diganti dengan nilai aman, koordinat dibatasi pada ±5000 mm, rotasi diselaraskan ke kelipatan 90°, dan deck dibatasi ke `upper` atau `lower`.
+- Pemilihan komponen memvalidasi key agar data proyek yang tidak dikenal tidak dapat membuat editor mengakses komponen yang tidak tersedia.
+- Pemeriksaan tabrakan memakai helper AABB yang sama dan mengabaikan data kotak yang tidak valid. Komponen pada deck yang sama diperiksa dengan toleransi jarak 1 mm.
+- Modul elektronik di deck bawah sekarang juga diperiksa terhadap kotak badan dinamo. Modul di deck atas tidak dibandingkan dengan dinamo deck bawah.
+- Input koordinat manual mengabaikan nilai sementara yang kosong/tidak valid saat pengguna sedang mengetik dan membatasi koordinat pada ±5000 mm.
+
+### Regression test Assembly
+
+Jalankan dari folder proyek:
+
+```bash
+python3 tests/assembly_component_regression.py
+```
+
+Test memeriksa normalisasi transformasi proyek, koordinat ekstrem, rotasi/deck, deteksi overlap dan clearance, serta guard integrasi pada proses load, selection, dan validasi geometri. Pengujian ini tidak menggantikan uji interaksi browser atau pemeriksaan fisik rakitan.
+
+### Audit Chassis & Mechanical Design (2027-01-01)
+
+Pemeriksaan mekanis tambahan menemukan dua celah validasi yang telah diperbaiki:
+
+- **Tabrakan dinamo 4WD searah sumbu panjang:** pemeriksaan sebelumnya hanya menghitung celah dinamo kiri–kanan pada posisi sumbu yang sama. Kini seluruh pasangan bounding-box dinamo dibandingkan pada bidang X/Y. Dinamo depan dan belakang yang saling tumpang tindih menghasilkan status **fail** pada Check Design dan status tabrakan pada telemetry. Kontak tepi tanpa overlap area tidak dianggap tabrakan.
+- **Lebar total robot dengan offset roda independen:** perhitungan sebelumnya hanya memakai sisi positif posisi pusat roda. Kini lebar dihitung dari nilai absolut pusat roda, sehingga offset negatif maupun positif ikut dihitung.
+
+Regression test baru: `python tests/chassis_mechanical_regression.py` (membutuhkan Python 3 dan Node.js). Tes mencakup overlap motor depan/belakang, motor terpisah, kontak tepi, data bounding-box tidak valid, offset roda kiri/kanan, dan integrasi ke `computeGeometry()` serta Check Design.
+
+**Batasan audit:** pemeriksaan motor masih memakai bounding-box 2D konservatif, bukan model bentuk gearbox 3D. Distribusi beban suspensi, lendutan plat, kekuatan baut, tegangan material, dan validasi manufaktur fisik belum disimulasikan. Hasil ini bukan pengganti analisis FEA atau uji prototipe.
+
+## Audit Parametric Design & Formula Constraints (2027-01-01)
+
+### Temuan yang diperbaiki
+
+- **Eksekusi rumus dinamis:** evaluator sebelumnya memakai `new Function()`. Evaluator sekarang menggunakan parser aritmetika recursive-descent tanpa `eval`/`new Function`, sehingga rumus hanya dapat menjalankan operator aritmetika, angka, variabel desain, konstanta `PI`, dan fungsi yang diizinkan (`min`, `max`, `round`, `abs`, `sqrt`, `floor`, `ceil`). Akses properti, pemanggilan global, karakter lain, rumus terlalu panjang/kompleks, hasil tak hingga, dan hasil `NaN` ditolak.
+- **Urutan ketergantungan:** aturan parameter sekarang disusun secara topologis. Jika `chassisThickness` bergantung pada `chassisLength`, dan `chassisLength` bergantung pada `chassisWidth`, nilai dihitung dari sumber ke tujuan tanpa mengandalkan tiga putaran iterasi.
+- **Siklus dan target ganda:** siklus ketergantungan (A → B → A), target parameter yang dipakai lebih dari satu aturan, dan target yang bukan input numerik valid ditolak. Konflik struktural menghentikan penerapan seluruh aturan.
+- **Penerapan atomik dan batas input:** hasil rumus dihitung ke staging object lebih dahulu. Nilai baru ditulis ke input setelah seluruh aturan aktif berhasil; jika satu rumus gagal atau hasil melampaui atribut `min`/`max` input tujuan, tidak ada hasil parsial yang diterapkan.
+- **Undo parameter:** snapshot diambil pada awal sesi fokus/edit sebelum pengguna mengubah input. Snapshot duplikat setelah input berubah ditekan, sehingga Undo dapat mengembalikan nilai sebelum sesi edit. Perubahan aturan pada dialog Parameter & Rumus juga menggunakan snapshot sebelum perubahan.
+- **Target aturan:** mengganti parameter tujuan sekarang menjalankan penerapan dan penyimpanan aturan, bukan sekadar mengganti pilihan di dialog.
+
+### Batas cakupan
+
+Fitur **parametric field rules** menghubungkan rumus antar-input desain. Solver geometric constraint 2D untuk kontur sasis bebas ditambahkan pada audit 1 Januari 2027; cakupan dan batasnya dijelaskan pada bagian berikut. Sistem ini belum menjadi model parametrik berbasis fitur/riwayat konstruksi seperti CAD mekanik profesional.
+
+### Regression test
+
+Jalankan dari folder proyek:
+
+```bash
+python3 tests/parametric_constraint_regression.py
+python3 tests/core_cad_regression.py
+python3 tests/assembly_component_regression.py
+python3 tests/chassis_mechanical_regression.py
+python3 tests/geometry_regression.py
+python3 tests/hole_collision_regression.py
+python3 tests/export_regression.py
+python3 tests/dxf_roundtrip_regression.py
+node --check js/index.js
+node --check js/viewer_3d.js
+```
+
+Hasil audit: 25 assertion formula/dependency + 7 integration guards; keseluruhan suite Python regression yang tersedia menghasilkan 123 assertion perilaku lulus, ditambah integration guards yang dilaporkan masing-masing test. Pemeriksaan sintaks kedua file JavaScript lulus.
+
+### Belum diverifikasi
+
+- Browser end-to-end belum berjalan karena executable Chromium Playwright tidak tersedia pada lingkungan audit. `python3 tests/run_tests.py` gagal saat meluncurkan Chromium karena binary browser tidak ditemukan; hasil tersebut bukan status lulus.
+- Perilaku fokus, Undo/Redo, dan perubahan aturan pada browser desktop/Android masih perlu pengujian interaktif.
+- Belum ada solver constraint geometri 2D atau penyelesaian constraint simultan.
+
+
+## Geometric Constraint Engine 2D — Kontur Sasis (2027-01-01)
+
+### Fitur
+
+Pada **Sasis → Bentuk Gambar Bebas → Geometric Constraints (2D)** tersedia:
+
+- **Coincident:** menyatukan dua vertex.
+- **Horizontal / Vertical:** mengunci satu sisi agar mendatar atau tegak.
+- **Parallel:** membuat dua sisi sejajar.
+- **Perpendicular:** membuat dua sisi saling tegak lurus.
+- **Equal length:** menyamakan panjang dua sisi.
+- **Tangent untuk polyline lurus:** membuat dua sisi yang bertemu pada vertex yang sama menjadi segaris/berarah sama. Ini bukan solver tangensi kurva ARC/spline.
+- **Driving dimension:** menetapkan panjang target satu sisi dalam mm.
+
+Pilih titik awal/sisi A dan, bila diperlukan, sisi/titik B. Sisi selalu berarti vertex terpilih ke vertex berikutnya dalam urutan kontur (termasuk sisi penutup). Tambahkan constraint, lalu tekan **Terapkan**. Constraint yang tersimpan juga diselesaikan kembali saat kontur diedit melalui alur commit.
+
+### Perilaku dan batasan
+
+- Constraint tersimpan pada file proyek JSON dan ikut Undo/Redo/autosave.
+- Solver menggunakan proyeksi iteratif deterministik dengan toleransi residual 0,01 mm dan batas 160 iterasi; bukan solver parametrik global berbasis least-squares seperti CAD profesional.
+- Jika constraint bertentangan/tidak konvergen, atau hasil membuat polygon invalid/bersilangan, geometri tidak diganti oleh hasil solver.
+- Referensi constraint menggunakan indeks vertex. Operasi yang mengubah jumlah/urutan vertex (sisip/hapus titik, fillet/chamfer yang mengubah topologi, trim, gambar ulang, dan impor kontur baru) menghapus constraint agar tidak menunjuk vertex yang salah. Operasi yang hanya mengubah koordinat mempertahankan constraint.
+- Tangent hanya tersedia untuk dua sisi polyline yang bersebelahan dan bertemu pada satu vertex. ARC/spline tangent belum didukung.
+- Solver ini hanya mengatur **custom chassis polyline**; belum berlaku pada dinding, pad, komponen assembly, atau sketch multi-entity.
+
+### Regression test
+
+Jalankan:
+
+```bash
+python3 tests/geometric_constraint_regression.py
+python3 tests/parametric_constraint_regression.py
+python3 tests/core_cad_regression.py
+python3 tests/assembly_component_regression.py
+python3 tests/chassis_mechanical_regression.py
+python3 tests/geometry_regression.py
+python3 tests/hole_collision_regression.py
+python3 tests/export_regression.py
+python3 tests/dxf_roundtrip_regression.py
+node --check js/index.js
+node --check js/viewer_3d.js
+```
+
+Pengujian geometric constraint mencakup coincidence, horizontal, vertical, parallel, perpendicular, equal length, tangent polyline, driving dimension, dan penolakan referensi/parameter tidak valid. Pengujian browser end-to-end tetap memerlukan Playwright + Chromium.
+
+
+## Assembly Parametric Constraint (2027-01-01)
+
+### Relasi komponen
+
+Panel **Assembly Parametric Constraint** ditambahkan pada Inspector Komponen di tab Tata Letak. Relasi yang tersedia:
+
+- **Simetri kiri-kanan (X):** target mengikuti `X = -X sumber` dan `Y = Y sumber`.
+- **Sejajar sumbu X:** target mengikuti koordinat X sumber.
+- **Sejajar sumbu Y:** target mengikuti koordinat Y sumber.
+- **Offset tetap:** selisih X/Y target terhadap sumber direkam ketika relasi dibuat, lalu dipertahankan ketika salah satu komponen digeser.
+- **Centerline X=0:** mengunci satu komponen pada garis tengah sasis.
+
+Relasi pasangan bersifat dua arah. Ketika sumber digerakkan, target mengikuti; ketika target digerakkan, sumber dihitung balik. Relasi dapat membentuk cabang satu-ke-banyak, tetapi siklus, target ganda, relasi duplikat, dan penguncian centerline yang bertabrakan ditolak. Relasi yang tersimpan dari project lama dinormalisasi dan relasi yang membentuk siklus/konflik dibuang saat pemuatan.
+
+Relasi diterapkan pada input posisi manual, tombol nudge, drag komponen, serta setelah Auto-Arrange. Daftar relasi disimpan dalam project JSON dan local autosave; tambah/hapus relasi menggunakan snapshot Undo. Transformasi rotasi dan deck tetap mengikuti mekanisme komponen yang sudah ada.
+
+### Relasi sumbu roda 4WD
+
+Ketika **Atur posisi sumbu depan & belakang secara terpisah** aktif, tersedia pilihan:
+
+- **Bebas:** posisi depan dan belakang tidak saling mengubah.
+- **Simetris terhadap tengah sasis:** `rearY = -frontY` atau sebaliknya, sesuai input yang terakhir diubah.
+- **Jaga wheelbase tetap:** selisih `frontY - rearY` dijaga sama dengan nilai wheelbase tersimpan. Mengubah posisi depan menggeser belakang; mengubah belakang menggeser depan.
+
+Mode relasi sumbu roda ikut disimpan dalam project JSON. Input kosong/tidak numerik tidak dipakai untuk menghitung pasangan.
+
+### Batasan teknis
+
+- Relasi komponen saat ini berbasis transformasi pusat X/Y; belum ada mate berbasis permukaan, sumbu 3D, sudut, atau jarak muka-ke-muka.
+- Komponen yang berelasi tetap dapat bertabrakan; Production Gate/Collision Check tetap menjadi pemeriksaan terpisah dan tidak otomatis menggeser komponen untuk menghindari tabrakan.
+- Relasi hanya diterapkan pada lima slot komponen elektronik (baterai, MCU, driver 1, driver 2, regulator), bukan motor, roda, dinding, atau bracket.
+- Wheelbase constraint berlaku pada mode 4WD dengan posisi sumbu independen. Pada mode sumbu otomatis, wheelbase tetap dikendalikan parameter wheelbase 4WD yang sudah ada.
+- Tidak ada solver mate 3D atau analisis kekuatan mekanis pada tahap ini.
+
+### Regression test
+
+Jalankan:
+
+```bash
+python3 tests/assembly_parametric_constraint_regression.py
+```
+
+Test mencakup relasi simetri dua arah, alignment X/Y, offset tetap dua arah, centerline, propagasi cabang, penolakan siklus, normalisasi data project, simetri sumbu roda, wheelbase tetap, dan validasi input kosong/tidak valid. Test ini berjalan headless menggunakan Node.js; belum menggantikan pengujian interaksi browser.
+
+**Status validasi browser:** `python3 tests/run_tests.py` belum dapat dijalankan sampai selesai pada lingkungan audit ini karena executable Chromium untuk Playwright tidak tersedia. Seluruh regression test headless di atas dan pemeriksaan sintaks berhasil; interaksi visual/drag di desktop dan Android tetap perlu diuji di browser.
+
+
+## 3D Viewer & Assembly Inspection (2027-01-01)
+
+### Sinkronisasi model 2D ke 3D
+
+Viewer membangun ulang model 3D dari objek desain yang diterima melalui penyimpanan browser, file JSON, atau pemuatan Cloud. `buildRobot3D()` tetap menjadi jalur pembentukan model utama untuk deck, dinding, pad mezanine, roda, dinamo, caster, elektronik, dan hardware. Pemeriksaan awal kini dijalankan sebelum model dibangun:
+
+- Dimensi chassis yang tersedia harus berupa angka positif dan tidak melebihi 5.000 mm.
+- Kontur utama yang disediakan harus memiliki sedikitnya tiga titik.
+- Project lama tanpa `exactLayout` tetap diizinkan memakai fallback; viewer memberi catatan bahwa layout eksak tidak tersedia.
+- Data desain yang tidak valid ditolak sebelum geometri 3D lama dibersihkan/dibangun ulang.
+
+### Pemeriksaan Assembly 3D
+
+Buka **Layer → Periksa Assembly 3D**. Laporan menampilkan jumlah objek per layer, kesalahan preflight, serta kandidat interferensi untuk pasangan:
+
+- Elektronik ↔ dinamo.
+- Elektronik ↔ dinding vertikal.
+- Elektronik/dinamo yang menembus bidang lantai (Y = 0).
+
+Pemeriksaan pasangan menggunakan bounding box axis-aligned (AABB) dalam koordinat dunia Three.js. Overlap harus sekurangnya 0,5 mm pada ketiga sumbu agar dilaporkan sebagai kandidat. Kontak motor-dinding dan komponen dengan plat tidak dinilai sebagai tabrakan karena pada sejumlah desain merupakan sambungan/mounting yang disengaja.
+
+**Batasan penting:** AABB adalah screening awal, bukan pemeriksaan Boolean mesh. Pada komponen miring, bentuk kompleks, atau geometri dengan ruang kosong, hasil dapat berupa false positive/false negative. Kandidat interferensi wajib diperiksa visual dengan layer dan exploded view. Belum ada solver collision mesh, simulasi tegangan/FEA, maupun validasi kekuatan sambungan.
+
+### Exploded view dan simulator
+
+Exploded view dan simulator yang telah ada tetap menggunakan geometri hasil `buildRobot3D()`. Pemeriksaan baru tidak mengubah posisi komponen, tidak melakukan auto-fix, dan tidak mengubah desain sumber. Ini sengaja dipisahkan dari mekanisme edit agar laporan inspeksi tidak menggeser assembly secara diam-diam.
+
+### Regression test
+
+Jalankan:
+
+```bash
+python3 tests/viewer_3d_assembly_regression.py
+node --check js/viewer_3d.js
+node --check js/index.js
+```
+
+Test headless mencakup overlap AABB tiga sumbu, kontak tanpa penetrasi, batas kedalaman minimum, data bounds tidak valid, preflight dimensi, kontur utama, fallback project lama, serta integration guard untuk tombol inspeksi, modal, disclaimer, dan preflight sebelum build.
+
+### Status verifikasi
+
+- 160 assertion headless dari regression suite sebelumnya: lulus.
+- 12 assertion baru untuk AABB/preflight 3D: lulus.
+- 8 integration guard 3D: lulus.
+- JavaScript syntax dan struktur ZIP: diperiksa.
+- Browser end-to-end, rendering WebGL, interaksi touchscreen, dan collision mesh eksak: belum diverifikasi pada Chromium; Playwright membutuhkan executable browser.
+
+
+## Mechanical Engineering & Manufacturing Validation (2027-01-01)
+
+### Cakupan audit tambahan
+
+Panel **Engineering Design Check** kini menambahkan item **Mechanical & Manufacturing Screening**. Pemeriksaan ini melengkapi pemeriksaan yang sudah ada untuk benturan dinamo/elektronik, CoG, ground clearance, stabilitas guling, kekakuan plat, sambungan tab-slot, kerf, dan batas dimensi.
+
+Pemeriksaan tambahan:
+
+- **Ligament lubang ke tepi plat:** menghitung jarak tepi terdekat dari pusat lubang dikurangi radius lubang. Sisa material di bawah 1,5 mm diberi peringatan; pusat lubang di luar kontur plat utama juga diberi peringatan. Lubang yang ditandai milik pad mezanine/deck terpisah tidak dihitung sebagai lubang plat utama.
+- **Kelangsingan dinding:** rasio tinggi/tebal di atas 12:1 diberi peringatan untuk pemeriksaan manual. Rasio ini hanya indikator geometri, bukan prediksi tekuk atau kapasitas beban.
+- **Berat plat:** laporan audit menyertakan estimasi berat plat dan mengingatkan bahwa massa/CoG menggunakan densitas serta bobot komponen preset.
+
+Tidak ada auto-fix untuk item baru karena perubahan posisi lubang, tebal material, atau struktur dinding harus diputuskan berdasarkan material dan beban nyata. Tidak ada perubahan layout/UI utama; item baru masuk ke daftar audit yang sudah tersedia.
+
+### Interpretasi dan batasan
+
+Ambang ligament 1,5 mm dan rasio dinding 12:1 adalah screening konservatif untuk menandai geometri yang perlu ditinjau, bukan standar universal. Nilai aman bergantung pada jenis material (misalnya akrilik, plywood, FR4, atau hasil cetak 3D), diameter/jenis baut, jarak washer, arah serat/layer, kualitas proses, beban statis/dinamis, getaran, dan konfigurasi tumpuan.
+
+Berat plat pada model tetap memakai densitas asumsi yang telah ada di kalkulasi geometri; pemilihan material dinding tidak otomatis mengubah densitas plat sasis. Estimasi CoG dan stabilitas juga tetap mengandalkan bobot preset serta asumsi tinggi komponen. Untuk validasi kekuatan diperlukan data material aktual, beban desain, kondisi tumpuan, dan analisis FEA atau uji fisik. Audit ini **bukan FEA, sertifikasi struktur, atau jaminan aman produksi**.
+
+### Regression test
+
+Jalankan:
+
+```bash
+python3 tests/manufacturing_mechanical_regression.py
+node --check js/index.js
+node --check js/viewer_3d.js
+```
+
+Test mencakup jarak ligament lubang, lubang di luar kontur, titik batas poligon, penolakan diameter tidak valid, deduplikasi lubang, pengecualian lubang pad terpisah, rasio tinggi/tebal dinding, dan integration guard pada Design Audit.
+
+
+### Status regression suite setelah audit mekanis
+
+Seluruh 12 skrip `tests/*_regression.py` lulus: **184 assertion headless** dan **39 integration guard**. `node --check` untuk `js/index.js` dan `js/viewer_3d.js` lulus. Pemeriksaan ID dan referensi aset lokal dilakukan per halaman HTML; tidak ditemukan ID ganda dalam halaman atau referensi lokal yang hilang. Pengujian browser/WebGL tetap memerlukan Playwright + Chromium dan belum dijalankan pada lingkungan audit ini.
+
+
+## Material Profile & Wall Mass Screening (2027-01-01)
+
+### Data profile yang ditambahkan
+
+Audit mekanis kini membaca material pada setiap dinding (`wall.material`, dengan fallback ke pilihan `wallMaterial`) dan menampilkan estimasi massa dinding berdasarkan panjang polyline, tinggi, tebal, serta rentang densitas efektif: 
+
+- **Akrilik/PMMA:** 1,17–1,20 g/cm³; modulus elastisitas referensi 2,5–3,3 GPa.
+- **Plywood:** 0,45–0,75 g/cm³; modulus referensi 4–10 GPa. Nilai sangat bergantung arah serat, susunan lapisan, lem, dan kelembapan.
+- **3D Print (termoplastik):** 0,45–1,20 g/cm³; modulus referensi 1,5–3,5 GPa. Rentang efektif sangat dipengaruhi polimer, infill, perimeter, orientasi layer, suhu, dan kualitas cetak.
+
+Hasil massa disajikan sebagai rentang dan dikelompokkan per material. Dinding tersembunyi dikecualikan; dinding dengan titik, tinggi, atau tebal yang tidak valid dilaporkan sebagai geometri yang tidak dapat dihitung. Data material yang tidak dikenal memakai fallback akrilik agar hasil tetap eksplisit, bukan gagal diam-diam.
+
+### Batas interpretasi
+
+Angka densitas dan modulus merupakan rentang referensi awal, bukan data grade/produk yang dipakai pengguna. Gunakan datasheet material aktual sebelum produksi. Modulus tidak diubah menjadi prediksi defleksi atau kapasitas beban karena model belum memiliki beban, kondisi tumpuan, sambungan, arah serat/layer, dan kondisi lingkungan yang memadai. Estimasi massa ini hanya untuk dinding; berat plat utama dan CoG tetap memakai asumsi densitas/bobot preset lama. Tidak ada FEA, fatigue analysis, buckling solver, atau sertifikasi struktur.
+
+### Regression test
+
+Jalankan `python3 tests/material_profile_regression.py`. Test mencakup profil ketiga material, fallback material tidak dikenal, estimasi rentang massa multi-material, pengecualian dinding tersembunyi, dan geometri tidak lengkap.
+
+### Status regression suite setelah material profile
+
+Seluruh 13 skrip `tests/*_regression.py` lulus: **199 assertion headless** dan **44 integration guard**. `node --check js/index.js` dan `node --check js/viewer_3d.js` lulus. Pengujian browser/WebGL tetap belum dilakukan pada Chromium.
+
+## Integrasi update Material Profile + Production Gate dengan Lembar Gambar halaman 2 (1 Jan 2027)
+Lembar Gambar Teknik kini berisi halaman 2 (dan seterusnya): tata letak potong semua bagian (sasis, Deck 2, dinding, pad mezanine) skala 1:1 pada lembar bahan sesuai pengaturan Nesting. Pad mezanine (`PD-*`, layer MEZZ_*) ikut di Nesting/DXF nesting.
