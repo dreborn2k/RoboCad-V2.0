@@ -360,3 +360,23 @@ body.theme-light .telemetry-bar{border-top:1px solid #cbd5e1}
 body.theme-light .nav-tabs{background:#e2e8f0!important}
 body.theme-light .nav-tab{color:#334155!important}
 body.theme-light .nav-tab.active{background:#fff!important;color:#0369a1!important}
+
+/* ===== Kapsul 3D + Zoom (pop-up mengambang, gaya sama dengan viewer 3D) ===== */
+.zcap-wrap{position:absolute;right:10px;bottom:10px;display:flex;flex-direction:column;align-items:flex-end;gap:6px;z-index:20}
+.zcap-popup{display:none;flex-direction:column;gap:5px;background-color:rgba(17,24,39,0.95);backdrop-filter:blur(12px);border:1px solid rgba(56,189,248,0.48);border-radius:14px;padding:6px;box-shadow:0 12px 28px rgba(0,0,0,0.72);min-width:132px}
+.zcap-popup.open{display:flex}
+.zcap-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:4px}
+.zcap-grid.one{grid-template-columns:1fr}
+.zcap-pop-btn{height:30px;padding:0 8px;background:rgba(30,41,59,0.78);border:1px solid rgba(51,65,85,0.65);border-radius:9px;color:var(--text-main);font-family:var(--font-mono);font-size:10.5px;font-weight:800;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:4px;transition:.15s}
+.zcap-pop-btn:hover{background:rgba(56,189,248,0.22);border-color:var(--accent);color:var(--accent)}
+.zcap-pill{display:inline-flex;align-items:center;gap:3px;background-color:rgba(17,24,39,0.92);backdrop-filter:blur(10px);border:1px solid var(--border);border-radius:999px;padding:3px;box-shadow:0 8px 22px rgba(0,0,0,0.58)}
+.zcap-btn{height:30px;min-width:32px;padding:0 10px;background:transparent;border:none;border-radius:999px;color:var(--text-main);font-family:var(--font-mono);font-size:11px;font-weight:800;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:3px;transition:.15s}
+.zcap-btn:hover{background-color:rgba(56,189,248,0.18);color:var(--accent)}
+.zcap-3d{background:linear-gradient(135deg,#0284c7,#2563eb);color:#fff}
+.zcap-3d:hover{color:#fff;filter:brightness(1.15)}
+.zcap-trigger.active{background-color:rgba(56,189,248,0.22);color:var(--accent)}
+.zcap-div{width:1px;height:16px;background-color:var(--border)}
+body.theme-light .zcap-pill,body.theme-light .zcap-popup{background:#fff!important;border-color:#cbd5e1}
+body.theme-light .zcap-btn:not(.zcap-3d),body.theme-light .zcap-pop-btn{color:#0f172a}
+body.theme-light .zcap-pop-btn{background:#f1f5f9;border-color:#cbd5e1}
+@media print{.zcap-wrap{display:none!important}}
