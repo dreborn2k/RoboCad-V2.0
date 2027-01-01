@@ -226,3 +226,6 @@ Mode wireframe/outline sebelumnya menampilkan diagonal triangulasi di bidang sas
 
 ## Tab dinding di sudut miring (31 Des 2026)
 Kedalaman tab dinding di sudut non-90° dulu `(tebal + 2·cot)/sinθ` sehingga ujung tab menembus 3-5 mm keluar permukaan luar dinding sebelah (45°, tebal 3 mm). Kini `max(tebal, tebal/sinθ − cot)` (tonjolan sisa ≈1 mm karena ujung tab persegi). Sudut 90° tidak berubah. Berlaku sama di tampilan 3D dan bentangan DXF.
+
+## Dropdown viewer tidak tertutup footer (1 Jan 2027)
+Tinggi maksimum dropdown Layer/Material/Studio kini dihitung dari posisi tombol sampai tepi atas footer (`.bottom-hud`), sehingga menu yang panjang bisa di-scroll dan tidak masuk di bawah footer.
