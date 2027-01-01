@@ -2212,7 +2212,11 @@ function getUpperDeckWallSlots(basePoly) {
       const slotPolys = through ? [wallSegmentThroughCutout(info, xs, xe)] : wallSegmentTabCutouts(info, xs, xe);
       slotPolys.forEach(pl => {
         const outside = basePoly && basePoly.length > 2 ? pl.filter(q => !auditPointInPoly(q, basePoly)).length : 0;
-        if (outside === pl.length) { if (!through) issues.push({ wallId: w.id, seg: i, why: "slot berada di luar plat Deck 2" }); return; }   // dinding tembus di luar plat Deck 2: tidak menabrak, tidak perlu slot
+        // strip tembus yang keempat sudutnya di luar plat tetapi garis tengahnya melintasi plat (dinding di tepi Deck 2) tetap harus dicoak
+        const crosses = through && outside === pl.length && basePoly && basePoly.length > 2 && [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9].some(f => {
+          const ex0 = { x: (pl[0].x + pl[3].x) / 2, y: (pl[0].y + pl[3].y) / 2 }, ex1 = { x: (pl[1].x + pl[2].x) / 2, y: (pl[1].y + pl[2].y) / 2 };
+          return auditPointInPoly({ x: ex0.x + (ex1.x - ex0.x) * f, y: ex0.y + (ex1.y - ex0.y) * f }, basePoly); });
+        if (outside === pl.length && !crosses) { if (!through) issues.push({ wallId: w.id, seg: i, why: "slot berada di luar plat Deck 2" }); return; }   // dinding tembus di luar plat Deck 2: tidak menabrak, tidak perlu slot
         if (outside && !through) issues.push({ wallId: w.id, seg: i, why: "slot menembus tepi Deck 2" });   // dinding tembus yang menyentuh tepi hanya melebarkan coakan tepi: wajar
         if (through && basePoly && basePoly.length > 2) {
           // coakan tembus yang kedua ujungnya di luar plat tetapi tengahnya di dalam = memutus Deck 2 menjadi dua bagian
@@ -6404,7 +6408,7 @@ function guardedExport(exportFn, opts = {}) {
   updateProductionGateBadge();
 
   if (gate.level === 0) {
-    openProductionGateModal(gate);
+    openProductionGateModal(gate, exportFn);
     showToast("Export diblokir: masih ada masalah kritis");
     return;
   }
@@ -6417,7 +6421,18 @@ function guardedExport(exportFn, opts = {}) {
   try { exportFn(); } catch (err) { console.error(err); showToast("Export gagal"); }
 }
 
-function openProductionGateModal(gate) {
+/* Kegagalan aturan DESAIN (posisi modul, CoG, dinamo, dinding) boleh diekspor tetap setelah konfirmasi eksplisit; kegagalan GEOMETRI
+   (kontur/offset kerf/slot menembus tepi, dll.) tetap memblokir karena menghasilkan DXF yang salah. */
+const GATE_OVERRIDABLE_IDS = new Set(["cog", "elec", "motor", "wallholes", "volt"]);
+function gateCanOverride(gate) { const f = (gate && (gate.blockingFails || gate.criticalFails)) || []; return f.length > 0 && f.every(r => GATE_OVERRIDABLE_IDS.has(r.id)); }
+function onGateOverrideCheck() { const c = $("prodGateOverrideCheck"), b = $("prodGateOverrideBtn"); if (b) b.disabled = !(c && c.checked); }
+function runGateOverride() {
+  const fn = window._gateExportFn; closeModals();
+  if (typeof fn !== "function") return;
+  showToast("⚠️ Ekspor tetap dijalankan dengan kegagalan desain yang diabaikan.");
+  try { fn(); } catch (err) { console.error(err); showToast("Export gagal"); }
+}
+function openProductionGateModal(gate, exportFn) {
   closeModals();
   const body = $("prodGateBody");
   const title = $("prodGateTitle");
@@ -6439,6 +6454,13 @@ function openProductionGateModal(gate) {
     : `<div class="spec-box">Tidak ada kegagalan yang memblokir ekspor.</div>`;
 
   window._lastGate = gate;
+  window._gateExportFn = typeof exportFn === "function" ? exportFn : null;
+  const ov = $("prodGateOverride");
+  if (ov) {
+    const can = !!window._gateExportFn && gateCanOverride(gate);
+    ov.style.display = can ? "block" : "none";
+    const c = $("prodGateOverrideCheck"); if (c) c.checked = false; onGateOverrideCheck();
+  }
   $("productionGateModal").classList.add("show");
 }
 
