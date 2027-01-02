@@ -383,7 +383,7 @@ const INPUT_IDS = [
   "stackedChassis","spacerHeight","spacerHoleDia","spacerPosMode","spacerInsetX","spacerInsetY",
   "sp1X","sp1Y","sp2X","sp2Y","sp3X","sp3Y","sp4X","sp4Y","engraveFrontMark","assyMarks","weightPattern","weightRows",
   "weightCols","zipTieSlots","wallAlign","wallThickness","wallClearance","wallHeight","wallJointType","wallCornerJoint","wallMaterial","wallColor","driveType","axleOffsetPct","wheelbase4wd","independentWheelPos","frontAxleY","rearAxleY","frontWheelOffsetX","rearWheelOffsetX","wheelMountPos","endmillDia","wheelClearance",
-  "motorPreset","motorFlipY","ttVertBase","ttNotchClear","ttOpenTireSide","motorWallRot","axleHoleClear","custMotorL","custMotorW","custMotorShaft","motorRpm","motorRatedV","extGearRatio",
+  "motorPreset","motorFlipY","ttVertBase","ttNotchClear","ttOpenTireSide","wallFollowMotor","motorWallRot","axleHoleClear","custMotorL","custMotorW","custMotorShaft","motorRpm","motorRatedV","extGearRatio",
   "tirePreset","tireType","wheelDia","wheelWidth","genMotorMounts","pocketShape","ballDia","pocketDepth","pocketWidth",
   "sensorShape","sensorChannels","lfHeadDepth","lfDeckLength","sensorOverhang","lfNeckWidth","sensorCurveDeg",
   "sensorCurveDir","lfNeckHoleOffsetY","lfNeckHoleCount","lfNeckHoleLen","lfNeckHoleWidth","lfNeckHoleGap",
@@ -1079,6 +1079,7 @@ function onMotorSelect(trigger = true) {
   if ($("ttVertBaseRow")) $("ttVertBaseRow").style.display = isTtVert ? "flex" : "none";
   if ($("ttNotchClearRow")) $("ttNotchClearRow").style.display = isTtVert ? "flex" : "none";
   if ($("ttOpenTireSideRow")) $("ttOpenTireSideRow").style.display = isTtVert ? "flex" : "none";
+  if ($("wallFollowMotorRow")) $("wallFollowMotorRow").style.display = (MOTOR_DB[mKey] && MOTOR_DB[mKey].wallBracket) ? "flex" : "none";
   if ($("axleHoleClearRow")) $("axleHoleClearRow").style.display = (MOTOR_DB[mKey] && MOTOR_DB[mKey].wallBracket) ? "flex" : "none";
   if ($("motorWallRotRow")) $("motorWallRotRow").style.display = ["jga25_370", "jgb37_520", "custom_motor"].includes(mKey) ? "flex" : "none";
   if (trigger) onParamChange();
@@ -1396,6 +1397,7 @@ function computeGeometry() {
 
   const motorBoxes = [];
   let minMotorGap = 999;
+  followMotorWalls(axlesY, hw - wellWidth, motor);
   axlesY.forEach((ay, idx) => {
     const mountEdgeX = hw - wellWidth;
     const flipDir = motorFlipY === "flip_all" ? -1 : (motorFlipY === "back_to_back" ? (idx === 0 ? 1 : -1) : 1);
@@ -5395,6 +5397,38 @@ function getWallFingerCount(wallH) {
 const TT_WALL_BRACKET = { boltSpan: 17.8, boltFromAxle: 20, edgeToBolt: 2.4, gearWidth: 22.6, bodyEndFromAxle: 11.5, tabEndFromAxle: 16.5, axleBossD: 5.3 };
 let wallBracketWarnings = [];
 function isTtWallBracketMotor(m) { return !!m && (m.form === "tt_lurus" || m.form === "tt_siku" || m.form === "tt_vertikal"); }
+/* Dinding bracket terkunci pada coakan gearbox: tiap dinding yang seluruh titiknya berada di sekitar satu dinamo diberi jangkar
+   {id, ax, ay} = posisi acuan dinamo (x tepi coakan, y sumbu) yang TIDAK bergantung pada posisi dinding. Bila acuan itu berpindah
+   (wheelbase, offset sumbu, lebar sasis, lebar coakan), seluruh titik dinding ikut digeser sebesar selisihnya. */
+function followMotorWalls(axlesY, mountEdgeX, motor) {
+  try {
+    if (!Array.isArray(verticalWalls) || !verticalWalls.length || !motor || !motor.wallBracket) return;
+    const el = $("wallFollowMotor"); if (el && !el.checked) return;
+    const refs = [];
+    axlesY.forEach((ay, idx) => [-1, 1].forEach(sg => refs.push({ id: `M_${sg < 0 ? "L" : "R"}_${idx}`, sg, ax: sg * mountEdgeX, ay })));
+    const lenX = motor.l || 20, widY = motor.w || 20, padX = 6, padIn = 8, padY = 8, moved = [];
+    verticalWalls.forEach(w => {
+      if (!w || w.padSupport || !Array.isArray(w.points) || !w.points.length) return;
+      const a = w.anchor, cur = a && refs.find(r => r.id === a.id);
+      if (cur) {
+        const dx = cur.ax - a.ax, dy = cur.ay - a.ay;
+        if (Math.abs(dx) > 1e-6 || Math.abs(dy) > 1e-6) { w.points.forEach(p => { moved.push({ fx: p.x, fy: p.y, tx: p.x + dx, ty: p.y + dy }); p.x += dx; p.y += dy; }); w.anchor = { id: cur.id, ax: cur.ax, ay: cur.ay }; }
+        return;
+      }
+      if (a) return;   // jangkar milik dinamo yang sudah tidak ada (mis. 4WD → 2WD): dinding dibiarkan
+      const hit = refs.find(r => w.points.every(p => {
+        const inx = r.sg < 0 ? (p.x >= r.ax - padX && p.x <= r.ax + lenX + padIn) : (p.x <= r.ax + padX && p.x >= r.ax - lenX - padIn);
+        return inx && Math.abs(p.y - r.ay) <= widY / 2 + padY;
+      }));
+      if (hit) w.anchor = { id: hit.id, ax: hit.ax, ay: hit.ay };
+    });
+    // dinding lain yang bersambung (titik ujung bertemu) dengan dinding terkunci: titik sambungnya ikut berpindah agar sambungan tidak putus
+    if (moved.length) verticalWalls.forEach(w => {
+      if (!w || w.anchor || w.padSupport || !Array.isArray(w.points)) return;
+      w.points.forEach(p => { const m = moved.find(q => Math.hypot(p.x - q.fx, p.y - q.fy) < 0.6); if (m) { p.x = m.tx; p.y = m.ty; } });
+    });
+  } catch (e) {}
+}
 function isWallBracketMotor(m) { return !!m && !!m.wallBracket; }   // N20 / GA12-N20 memakai braket U terbalik di deck, motor lain memakai dinding
 /* Pola lubang pada muka gearbox (relatif terhadap as; dy = sejajar Y, dz = vertikal). Orientasi 0° = baut JGA25 horizontal (jam 9 & 3).
    JGA25-370: 2xM3 atas-bawah, jarak 17 mm, boss Ø7. JGB37-520: 6xM3 merata pada lingkaran baut Ø31, boss Ø12. */
