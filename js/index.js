@@ -383,7 +383,7 @@ const INPUT_IDS = [
   "stackedChassis","spacerHeight","spacerHoleDia","spacerPosMode","spacerInsetX","spacerInsetY",
   "sp1X","sp1Y","sp2X","sp2Y","sp3X","sp3Y","sp4X","sp4Y","engraveFrontMark","assyMarks","weightPattern","weightRows",
   "weightCols","zipTieSlots","wallAlign","wallThickness","wallClearance","wallHeight","wallJointType","wallCornerJoint","wallMaterial","wallColor","driveType","axleOffsetPct","wheelbase4wd","independentWheelPos","frontAxleY","rearAxleY","frontWheelOffsetX","rearWheelOffsetX","wheelMountPos","endmillDia","wheelClearance",
-  "motorPreset","motorFlipY","ttVertBase","ttNotchClear","motorWallRot","axleHoleClear","custMotorL","custMotorW","custMotorShaft","motorRpm","motorRatedV","extGearRatio",
+  "motorPreset","motorFlipY","ttVertBase","ttNotchClear","ttOpenTireSide","motorWallRot","axleHoleClear","custMotorL","custMotorW","custMotorShaft","motorRpm","motorRatedV","extGearRatio",
   "tirePreset","tireType","wheelDia","wheelWidth","genMotorMounts","pocketShape","ballDia","pocketDepth","pocketWidth",
   "sensorShape","sensorChannels","lfHeadDepth","lfDeckLength","sensorOverhang","lfNeckWidth","sensorCurveDeg",
   "sensorCurveDir","lfNeckHoleOffsetY","lfNeckHoleCount","lfNeckHoleLen","lfNeckHoleWidth","lfNeckHoleGap",
@@ -1022,6 +1022,12 @@ const PRESETS = {
   lf_pid:{name:"Line_Follower_PID",v:{robotRole:"line_follower",chassisShape:"lf_tbone",chassisLength:148,chassisWidth:108,chassisThickness:"2.0",cornerRadius:8,weightPattern:"hexagon",weightRows:2,weightCols:2,driveType:"2wd_rear",axleOffsetPct:-22,wheelMountPos:"inboard",wheelClearance:2.5,endmillDia:"1.5",motorPreset:"n20",motorFlipY:"normal",motorRpm:1500,motorRatedV:"6",extGearRatio:1,tirePreset:"lf_foam",tireType:"foam",wheelDia:34,wheelWidth:22,sensorShape:"straight",sensorChannels:"8",lfHeadDepth:18,lfDeckLength:68,sensorOverhang:62,lfNeckWidth:30,sensorBarWidth:96,sensorCurveDeg:90,sensorCurveDir:"forward",lfNeckHoleOffsetY:5,lfNeckHoleCount:2,lfNeckHoleLen:14,lfNeckHoleWidth:18,lfNeckHoleGap:4,lfCasterPattern:"rect_4",lfCasterOffsetY:11,lfCasterPitchX:15,lfCasterPitchY:15,lfCasterBoltDia:3,lfCasterCenterDia:8,batteryType:"lipo_2s_500",batteryCount:"1",mcuPreset:"esp32_c3",driverPreset:"drv8833",driverCount:"1",regPreset:"none"},c:{stackedChassis:false,lfBallCaster:true}}
 };
 
+/* Preset dari menu File (pengganti pilihan preset di header pada layar sempit) */
+function applyPresetFromMenu(key) {
+  if (!PRESETS[key]) return;
+  const sel = $("presetSelect"); if (sel) sel.value = key;
+  applyPreset(key);
+}
 function applyPreset(key) {
   const p = PRESETS[key];
   if (!p) return;
@@ -1072,6 +1078,7 @@ function onMotorSelect(trigger = true) {
   if ($("motorFlipRow")) $("motorFlipRow").style.display = isTtVert ? "none" : "flex";
   if ($("ttVertBaseRow")) $("ttVertBaseRow").style.display = isTtVert ? "flex" : "none";
   if ($("ttNotchClearRow")) $("ttNotchClearRow").style.display = isTtVert ? "flex" : "none";
+  if ($("ttOpenTireSideRow")) $("ttOpenTireSideRow").style.display = isTtVert ? "flex" : "none";
   if ($("axleHoleClearRow")) $("axleHoleClearRow").style.display = (MOTOR_DB[mKey] && MOTOR_DB[mKey].wallBracket) ? "flex" : "none";
   if ($("motorWallRotRow")) $("motorWallRotRow").style.display = ["jga25_370", "jgb37_520", "custom_motor"].includes(mKey) ? "flex" : "none";
   if (trigger) onParamChange();
@@ -5488,6 +5495,17 @@ function getMotorWallBracketHoles() {
   getMotorShaftThroughHoles().forEach((list, key) => { const cur = r.bySeg.get(key) || []; list.forEach(h => { if (!cur.some(c => c.kind === "as" && Math.abs(c.s - h.s) < 2 && Math.abs(c.h - h.h) < 2)) cur.push(h); }); r.bySeg.set(key, cur); });
   return r;
 }
+/* Desain 3 sisi: pengguna sengaja tidak memasang dinding sisi ban (dinamo dipasang dari samping) */
+function ttOpenTireSide() { const el = $("ttOpenTireSide"); return !!(el && el.checked && state && state.motor && state.motor.form === "tt_vertikal"); }
+/* Dinamo berdiri di coakan yang terbuka di Deck 2 (semua kotak dinamo di luar kontur Deck 2): tinggi dinamo tidak membatasi tinggi spacer */
+function motorsPassDeck2Notch() {
+  try {
+    if (!state.stackedChassis || !geom || !geom.motorBoxes || !geom.motorBoxes.length) return false;
+    const poly = state.shape === "lf_tbone" ? getLfUpperDeckPolygon() : getChassisPolygon();
+    if (!poly || poly.length < 3) return false;
+    return geom.motorBoxes.every(m => [[m.xMin + 1, m.yMin + 1], [m.xMax - 1, m.yMin + 1], [m.xMax - 1, m.yMax - 1], [m.xMin + 1, m.yMax - 1]].every(([x, y]) => !auditPointInPoly({ x, y }, poly)));
+  } catch (e) { return false; }
+}
 function getMotorWallBracketHolesBase() {
   const bySeg = new Map(), missing = [], missingInner = [], plans = getMotorWallBracketPlan();
   if (!plans.length) return { bySeg, missing, missingInner };
@@ -6666,7 +6684,7 @@ function runDesignAudit() {
     try {
       const info = getMotorWallBracketHoles();
       buildWall2DCuttingParts();   // mengisi wallBracketWarnings
-      if (info.missing.length) msgs.push(`Dinamo sisi ${[...new Set(info.missing)].join("/")} belum punya dinding vertikal bracket di tepi dalam coakan (sejajar sumbu Y, dekat as).`);
+      if (info.missing.length && !ttOpenTireSide()) msgs.push(`Dinamo sisi ${[...new Set(info.missing)].join("/")} belum punya dinding vertikal bracket di tepi dalam coakan (sejajar sumbu Y, dekat as).`);
       if (info.missingInner && info.missingInner.length) msgs.push(`Gearbox TT Vertikal sisi ${[...new Set(info.missingInner)].join("/")} belum punya dinding pasangan di muka dalam gearbox (sejajar sumbu Y, menempel gearbox, toleransi ±6 mm) — baut belum diapit dua dinding.`);
       const need = Math.max(0, ...wallBracketWarnings.map(w => w.needH || 0));
       if (need > 0) {
@@ -6685,7 +6703,8 @@ function runDesignAudit() {
     const msgs = [], fixes = []; let st = "pass";
     const bracket = isWallBracketMotor(state.motor);
     if (bracket && state.genMotorMounts) {
-      if (info.missing.length) { msgs.push(`Dinamo sisi ${[...new Set(info.missing)].join("/")}: tidak ada dinding vertikal bracket di tepi dalam coakan, sehingga lubang as dan baut belum dibuat.`); st = "fail"; }
+      if (info.missing.length && ttOpenTireSide()) msgs.push(`Sisi ban sengaja tanpa dinding (desain 3 sisi): lubang as/baut hanya dibuat di dinding sisi dalam gearbox.`);
+      else if (info.missing.length) { msgs.push(`Dinamo sisi ${[...new Set(info.missing)].join("/")}: tidak ada dinding vertikal bracket di tepi dalam coakan, sehingga lubang as dan baut belum dibuat.`); st = "fail"; }
       if (info.missingInner && info.missingInner.length) { msgs.push(`TT Vertikal sisi ${[...new Set(info.missingInner)].join("/")}: dinding pasangan di muka dalam gearbox belum ada (lubang as dan baut sisi dalam belum dibuat).`); if (st !== "fail") st = "warn"; }
     } else if (!bracket && !nAs && verticalWalls.length) {
       msgs.push("Tidak ada dinding vertikal yang dilewati poros dinamo (tidak perlu lubang as).");
@@ -6906,14 +6925,15 @@ function runDesignAudit() {
   // 8. Sasis tumpuk
   if (!state.stackedChassis) add("stack", "Sasis Tumpuk & Spacer", "pass", "Sasis tunggal — tidak ada spacer.");
   else {
-    const lowerH = Math.max(state.motor.h, ...geom.elecBoxes.filter(e => e.deckLevel === "lower").map(e => e.key === "battery" ? 18.4 : 7.5), ...visWalls.filter(w => !wallSpansToUpperDeck(w) && !wallPassesThroughUpperDeck(w)).map(w => parseFloat(w.height) || 0));
+    const motorPass = motorsPassDeck2Notch();
+    const lowerH = Math.max(motorPass ? 0 : state.motor.h, ...geom.elecBoxes.filter(e => e.deckLevel === "lower").map(e => e.key === "battery" ? 18.4 : 7.5), ...visWalls.filter(w => !wallSpansToUpperDeck(w) && !wallPassesThroughUpperDeck(w)).map(w => parseFloat(w.height) || 0));
     const need = Math.ceil(lowerH + 3), poly = getChassisPolygon();
     const outside = getSpacerPoints().filter(sp => !auditPointInPoly(sp, poly)).length;
     if (outside) add("stack", "Sasis Tumpuk & Spacer", "fail", `${outside} titik spacer berada di luar plat sasis.`,
       state.spacerPosMode !== "auto_safe" ? [{ label: "Posisi spacer otomatis aman", fn: () => { setVal("spacerPosMode", "auto_safe"); onParamChange(); } }] : []);
     else if (state.spacerHeight < need) add("stack", "Sasis Tumpuk & Spacer", "warn", `Spacer ${state.spacerHeight} mm lebih rendah dari komponen/dinding tertinggi di Deck 1 (${lowerH.toFixed(1)} mm + 3 mm celah).`,
       [{ label: `Spacer → ${need} mm`, fn: () => { setVal("spacerHeight", Math.min(80, need)); onParamChange(); } }]);
-    else add("stack", "Sasis Tumpuk & Spacer", "pass", `Spacer ${state.spacerHeight} mm cukup (butuh ≥ ${need} mm), 4 titik di dalam plat.`);
+    else add("stack", "Sasis Tumpuk & Spacer", "pass", `Spacer ${state.spacerHeight} mm cukup (butuh ≥ ${need} mm), 4 titik di dalam plat.${motorPass ? ` Dinamo (${state.motor.h} mm) berdiri di coakan terbuka Deck 2, jadi tidak membatasi spacer.` : ""}`);
     const joined = visWalls.filter(w => wallSpansToUpperDeck(w)), thru = visWalls.filter(w => wallPassesThroughUpperDeck(w));
     if (joined.length || thru.length) {
       const ud = getStackedUpperDeckData(), iss = (ud && ud.slotIssues) || [], n = ud ? (ud.cutouts || []).length : 0;
