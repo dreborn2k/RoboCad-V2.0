@@ -408,3 +408,24 @@ body.theme-light .gate-2{background:#dcfce7;color:#166534;border-color:#86efac}
   .gate-badge{padding:0 8px;max-width:140px}
   #gateLabel{overflow:hidden;text-overflow:ellipsis}
 }
+
+/* Header HP: kiri (brand + preset + status kelayakan) harus menyusut di dalam ruangnya sendiri dan tidak menimpa pil Tampilan/Undo/Redo di kanan */
+@media (max-width:767px){
+  header{gap:4px}
+  .header-left{flex:1 1 0;min-width:0;overflow:hidden}
+  .header-right{flex:0 0 auto}
+  .brand{flex:0 0 auto}
+  .preset-select{flex:1 1 0;min-width:34px;max-width:155px}
+  .gate-badge{flex:0 1 auto;min-width:54px;margin-left:2px;overflow:hidden}
+  #gateLabel{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+}
+
+/* Header HP: preset pindah ke menu File, status kelayakan hanya ikon (warna + ikon: ⛔ belum layak, ⚠️ perlu revisi, ✅ siap) */
+@media (max-width:767px){
+  header .preset-select{display:none}
+  .gate-badge{width:30px;min-width:30px;height:30px;padding:0;justify-content:center;margin-left:2px;flex:0 0 auto;font-size:14px}
+  .gate-badge #gateLabel,.gate-badge .gate-dot,.gate-badge .gate-score{display:none}
+  .gate-badge::before{content:"⚠️";line-height:1}
+  .gate-badge.gate-0::before{content:"⛔"}
+  .gate-badge.gate-2::before{content:"✅"}
+}
