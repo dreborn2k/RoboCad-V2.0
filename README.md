@@ -640,3 +640,6 @@ Pada lebar ≤ 767 px kelompok kiri header (brand, preset, status kelayakan) men
 
 ## Header HP: preset di menu File, status kelayakan berupa ikon
 Pada lebar ≤ 767 px pilihan preset di header disembunyikan dan dapat dipilih dari **File → Preset: …** (`applyPresetFromMenu`); di layar lebar tetap di header. Pil status Production Gate hanya berupa ikon (⛔ belum layak, ⚠️ perlu revisi, ✅ siap); keterangan lengkap tetap muncul di tooltip dan saat diklik.
+
+## Dinding bracket terkunci pada coakan dinamo
+Dinding yang seluruh titiknya berada di sekitar satu dinamo (motor ber-bracket dinding, mis. TT Vertikal) diberi jangkar `anchor {id, ax, ay}` = tepi coakan (x) dan sumbu roda (y) dinamo itu. Saat wheelbase, offset sumbu, lebar sasis atau lebar coakan berubah, seluruh titik dinding bergeser sebesar selisih jangkarnya (`followMotorWalls()` di `computeGeometry`). Dinding lain yang titik ujungnya bersambung dengan dinding terkunci ikut memindahkan titik sambungnya. Checkbox "Dinding bracket mengikuti coakan dinamo" (default aktif) mematikan perilaku ini. Jangkar tersimpan di file desain dan ikut Undo/Redo. Tes: `tests/wall_follow_regression.py`.
