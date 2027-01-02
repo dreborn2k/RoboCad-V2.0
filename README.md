@@ -629,3 +629,14 @@ Gate memblokir ekspor bila ada status `fail`. Agar preset/desain awal tetap bisa
 
 ## Slot dinding tembus di tepi Deck 2
 Dinding yang lebih tinggi dari spacer (H > spacer + 0,5 mm) menembus Deck 2 dan mendapat coakan tembus. Sebelumnya, bila dinding itu berada di tepi Deck 2 sehingga keempat sudut strip coakan berada di luar plat (garis tengahnya tetap melintasi plat), coakan dibuang diam-diam: Deck 2 tanpa slot dan audit lolos. Sekarang coakan tetap dibuat dan audit "Slot Dinding di Deck 2" melaporkan masalah (mis. "memutus Deck 2"). Untuk sambungan tab-slot seperti Deck 1, samakan tinggi dinding dengan tinggi spacer (±0,5 mm). Tes: `tests/upper_slot_regression.py`.
+
+## TT Vertikal: dinding 3 sisi dan spacer dengan coakan Deck 2
+- **Sisi ban tanpa dinding** (checkbox di pengaturan dinamo TT Vertikal, tersimpan di file desain): audit "Lubang As & Baut Dinamo" tidak lagi gagal karena dinding di tepi coakan ban tidak ada; lubang as/baut dibuat hanya di dinding sisi dalam gearbox. Default mati, perilaku lama tidak berubah.
+- **Audit Spacer:** bila semua kotak dinamo berada di luar kontur Deck 2 (dinamo berdiri di coakan terbuka), tinggi dinamo tidak lagi dihitung sebagai pembatas tinggi spacer (`motorsPassDeck2Notch()`).
+- Tes: `tests/tt_open_side_regression.py`.
+
+## Header di layar sempit
+Pada lebar ≤ 767 px kelompok kiri header (brand, preset, status kelayakan) menyusut di dalam ruangnya sendiri (`overflow:hidden`, preset boleh mengecil sampai 34 px) sehingga pil "Belum Layak" tidak lagi tertimpa pil Tampilan/Undo/Redo.
+
+## Header HP: preset di menu File, status kelayakan berupa ikon
+Pada lebar ≤ 767 px pilihan preset di header disembunyikan dan dapat dipilih dari **File → Preset: …** (`applyPresetFromMenu`); di layar lebar tetap di header. Pil status Production Gate hanya berupa ikon (⛔ belum layak, ⚠️ perlu revisi, ✅ siap); keterangan lengkap tetap muncul di tooltip dan saat diklik.
